@@ -1,0 +1,3 @@
+# Round 14a: column and divider marked unknown (SIM_LABELS=ignore).
+r14-ig-good67 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r14-ig-good67-s43 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

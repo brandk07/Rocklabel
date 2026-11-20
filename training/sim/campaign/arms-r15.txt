@@ -1,0 +1,6 @@
+# Round 15: final models, corrected labels (SIM_LABELS=fixed).
+final-sim85-s42      | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright
+final-sim85-s43      | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+final-vb+sim67-s44   | --train VB2 VB3 VB4 VB5 VB6 VB7 VB8 VB9 VB10 VB11 VB12 VB13 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 20 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44
+final-sim85-s44      | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44
+final-deploy-vb+arena+sim67 | --train VB2 VB3 VB4 VB5 VB6 VB7 VB8 VB9 VB10 VB11 VB12 VB13 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --lance-all --epochs 20 --samples 2000 --drop-channels bright_mean bright_max has_bright

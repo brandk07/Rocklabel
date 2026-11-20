@@ -538,8 +538,14 @@ class McapReplaySource(PointSource):
         tf = TfTree()
         # Resolve poses into the same world frame the offline labeler and
         # dataset generator use, not the tree root — see TfTree.pose. Bags
-        # without that frame keep the old walk-to-root behaviour.
-        world_frame: str | None = DEFAULT_WORLD_FRAME
+        # without that frame keep the old walk-to-root behaviour, because
+        # pose() walks to the root until the frame turns up. The frame is
+        # never given up on: the first cloud of a bag routinely arrives before
+        # its first /tf, and giving up then left every later pose composed
+        # through map -> odom once the robot published one (154 s into the
+        # KSC 2026 run: a half-turn and a 2.6 degree tilt, which stacked the
+        # rest of the run on top of the first 154 s in a different frame).
+        world_frame = DEFAULT_WORLD_FRAME
         announced = False
         topics = [self._cloud_topic, *self._tf_topics]
         for _s, ch, m in _guarded(self._reader.iter_messages(topics=topics)):
@@ -556,16 +562,10 @@ class McapReplaySource(PointSource):
                     inten = inten[keep]
             if pts.shape[0] == 0:
                 continue
-            if not announced:
+            if not announced and tf.has_frame(world_frame):
                 announced = True
-                if not tf.has_frame(world_frame):
-                    print(f"[rocklabel] note: no {world_frame!r} frame in this bag's "
-                          "TF tree; composing poses to the tree root instead",
-                          flush=True)
-                    world_frame = None
-                else:
-                    print(f"[rocklabel] poses resolved in the {world_frame!r} frame "
-                          "(matching the labeler and dataset generator)", flush=True)
+                print(f"[rocklabel] poses resolved in the {world_frame!r} frame "
+                      "(matching the labeler and dataset generator)", flush=True)
             pos, quat = tf.pose(cloud.frame_id, world_frame=world_frame)
             yield (
                 m.log_time,

@@ -84,6 +84,13 @@ class AltSlamConfig:
     #: default. Turn it back on for a tripod or mast-mounted rig, where the IMU
     #: really is trustworthy and the extra freedom only adds noise.
     lock_roll_pitch: bool = False
+    #: Take heading (yaw about gravity) from the IMU alone; ICP only corrects
+    #: position and tilt. On the robot the IMU heading agrees with the track
+    #: encoders to ~2 deg over a whole run, while on an open court ICP with
+    #: little upright structure in view can swing it 15 deg off - and once it
+    #: is that far out, distant objects fall outside the correspondence search
+    #: and can no longer pull it back. Off by default for hand-held rigs.
+    lock_yaw: bool = False
 
     # -- solver passes ------------------------------------------------------ #
     #: Pass 1 is the causal forward solve. Every later pass rebuilds the map

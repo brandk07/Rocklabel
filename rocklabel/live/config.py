@@ -341,6 +341,13 @@ class DisplayConfig:
     accum_buffer_size: int = 1_200_000
     #: Keep every Nth point in the accumulated cloud (memory / render cost).
     accum_subsample: int = 4
+    #: What the accumulated cloud is, and what models score from:
+    #: "robot" - the robot's own map (cardinal-perception's KFC map, ported;
+    #: rocklabel/live/robot_map.py): 2 cm voxels, phantom returns and moved
+    #: soil carved away by the beams that pass through them.
+    #: "frames" - the most recent scans, kept as they came (the old view).
+    #: "carve" - the experimental conservative carving map (``carve`` below).
+    map_mode: str = "robot"
     #: Build the accumulated cloud by ray carving instead of a frame window:
     #: repeated credible free-space observations can retract occupied voxels.
     #: EXPERIMENTAL — keep opt-in until the labelled Lance audit passes.

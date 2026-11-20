@@ -41,6 +41,12 @@ LIDARRIG_SCHEMA = "lidarrig/Frame"
 #: robot: see the module docstring for why nothing real can reach in this far.
 DEFAULT_RADIUS = 0.45
 
+#: Sensor-frame box that holds a person carrying the sensor in front of them:
+#: from the sensor back 1.6 m, 0.8 m to either side, down to their feet.
+#: Measured on the 2026-11-14 hand-held volleyball recordings, where the
+#: holder was 17-40% of all points and no ground return fell inside it.
+HANDHELD_BOX = (-1.6, 0.05, -0.8, 0.8, -1.2, 1.0)
+
 
 class SelfHitError(Exception):
     """Raised when a recording cannot be filtered (bad geometry, no clouds)."""
@@ -327,33 +333,43 @@ def _pick_cloud_topics(in_path: str, configured: str) -> tuple[set[str], set[str
     return (set(), native)
 
 
-def run_selfhits(in_path: str, out_path: str, cfg: dict,
-                 radius: float = DEFAULT_RADIUS,
-                 boxes: list[tuple[float, ...]] | None = None,
-                 dry_run: bool = False) -> None:
-    """Write ``out_path``: ``in_path`` minus the points that hit the robot."""
-    if not dry_run and os.path.abspath(in_path) == os.path.abspath(out_path):
-        raise SelfHitError("selfhits: --out must differ from the input file")
-    mask = SelfHitMask(radius=radius, boxes=[tuple(b) for b in (boxes or [])])
-    cloud_topics, native_topics = _pick_cloud_topics(
-        in_path, cfg["topics"]["pointcloud_topic"]
-    )
-    if not cloud_topics and not native_topics:
-        raise SelfHitError(
-            f"{in_path}: no PointCloud2 or /lidar/frames topics - nothing to filter"
-        )
+@dataclass
+class RewriteStats:
+    """What :func:`rewrite_clouds` did, for the caller's summary."""
 
+    kept: int = 0
+    removed: int = 0
+    frames: int = 0
+    per_frame: list = field(default_factory=list)   # % removed, per filtered scan
+    total_bytes: int = 0
+    read_bytes: int = 0
+    read_error: Exception | None = None
+
+
+def rewrite_clouds(in_path: str, out_path: str | None,
+                   cloud_topics: set[str], native_topics: set[str],
+                   mask_for, metadata: tuple[str, dict] | None = None,
+                   desc: str = "rewrite", edit=None) -> RewriteStats:
+    """Copy ``in_path`` to ``out_path``, dropping the points ``mask_for`` picks.
+
+    ``mask_for(topic, message)`` is asked once per cloud message and returns
+    an object with a ``hits(points)`` method (points in the sensor frame), or
+    ``None`` to pass that message through untouched. Every other topic and
+    message is copied byte for byte. ``out_path=None`` is a dry run: the file
+    is read and counted but nothing is written. Shared by ``selfhits`` and
+    ``nearview``, which differ only in how they choose the points.
+
+    ``edit(topic, message)``, when given, is asked about every other message
+    and may return replacement bytes (None keeps the original) - ``fixpath``
+    uses it to rewrite poses on /tf while the clouds pass straight through.
+    """
     schemas: dict[int, Schema] = {}
     channels: dict[int, Channel] = {}
     new_schema_ids: dict[int, int] = {}
     new_channel_ids: dict[int, int] = {}
-    kept_pts = removed_pts = 0
-    frames = 0
-    per_frame: list[float] = []
-    read_error: Exception | None = None
+    stats = RewriteStats(total_bytes=os.path.getsize(in_path))
 
-    total = os.path.getsize(in_path)
-    fout = None if dry_run else open(out_path, "wb")
+    fout = None if out_path is None else open(out_path, "wb")
     try:
         writer = None
         if fout is not None:
@@ -361,7 +377,7 @@ def run_selfhits(in_path: str, out_path: str, cfg: dict,
             writer.start(profile="ros2", library=f"rocklabel {__version__}")
         with open(in_path, "rb") as fin:
             records = StreamReader(fin, emit_chunks=False).records
-            progress = tqdm(total=total, unit="B", unit_scale=True, desc="selfhits")
+            progress = tqdm(total=stats.total_bytes, unit="B", unit_scale=True, desc=desc)
             pos = 0
             while True:
                 try:
@@ -369,7 +385,7 @@ def run_selfhits(in_path: str, out_path: str, cfg: dict,
                 except StopIteration:
                     break
                 except Exception as e:  # truncated input: salvage what we have
-                    read_error = e
+                    stats.read_error = e
                     break
                 here = fin.tell()
                 if here > pos:
@@ -392,21 +408,27 @@ def run_selfhits(in_path: str, out_path: str, cfg: dict,
                     continue
                 data = rec.data
                 if channel.topic in cloud_topics or channel.topic in native_topics:
-                    fn = (filter_lidarrig_frame if channel.topic in native_topics
-                          else filter_pointcloud2)
-                    try:
-                        data, kept, removed = fn(rec.data, mask)
-                    except SelfHitError:
-                        raise
-                    except Exception as e:
-                        raise SelfHitError(
-                            f"could not filter a message on {channel.topic}: {e}"
-                        ) from e
-                    kept_pts += kept
-                    removed_pts += removed
-                    frames += 1
-                    if kept + removed:
-                        per_frame.append(100.0 * removed / (kept + removed))
+                    mask = mask_for(channel.topic, rec)
+                    if mask is not None:
+                        fn = (filter_lidarrig_frame if channel.topic in native_topics
+                              else filter_pointcloud2)
+                        try:
+                            data, kept, removed = fn(rec.data, mask)
+                        except SelfHitError:
+                            raise
+                        except Exception as e:
+                            raise SelfHitError(
+                                f"could not filter a message on {channel.topic}: {e}"
+                            ) from e
+                        stats.kept += kept
+                        stats.removed += removed
+                        stats.frames += 1
+                        if kept + removed:
+                            stats.per_frame.append(100.0 * removed / (kept + removed))
+                elif edit is not None:
+                    replaced = edit(channel.topic, rec)
+                    if replaced is not None:
+                        data = replaced
                 if writer is None:
                     continue
                 new_cid = new_channel_ids.get(rec.channel_id)
@@ -428,17 +450,60 @@ def run_selfhits(in_path: str, out_path: str, cfg: dict,
                 writer.add_message(new_cid, rec.log_time, data, rec.publish_time,
                                    rec.sequence)
             progress.close()
+            stats.read_bytes = pos
         if writer is not None:
-            writer.add_metadata("rocklabel_selfhits", {
-                "source": os.path.basename(in_path),
-                "mask": mask.describe(),
-                "radius_m": str(mask.radius),
-                "points_removed": str(removed_pts),
-            })
+            if metadata is not None:
+                name, meta = metadata
+                writer.add_metadata(name, dict(meta, points_removed=str(stats.removed)))
             writer.finish()
     finally:
         if fout is not None:
             fout.close()
+    return stats
+
+
+def print_rewrite_footer(stats: RewriteStats, in_path: str, out_path: str | None) -> None:
+    """The size / input-untouched / truncation lines both rewriters end with."""
+    if out_path is not None:
+        print(f"  output size:     {os.path.getsize(out_path) / 1e6:.1f} MB "
+              f"(input {stats.total_bytes / 1e6:.1f} MB)")
+        print(f"  input untouched: {in_path}")
+    if stats.read_error is not None:
+        pos, total = stats.read_bytes, stats.total_bytes
+        print(
+            f"  NOTE: input ended early at byte {pos} of {total} "
+            f"({100 * pos / max(total, 1):.0f}%): {type(stats.read_error).__name__}. "
+            "Everything before that point was kept; the output file is valid."
+        )
+
+
+def run_selfhits(in_path: str, out_path: str, cfg: dict,
+                 radius: float = DEFAULT_RADIUS,
+                 boxes: list[tuple[float, ...]] | None = None,
+                 dry_run: bool = False) -> None:
+    """Write ``out_path``: ``in_path`` minus the points that hit the robot."""
+    if not dry_run and os.path.abspath(in_path) == os.path.abspath(out_path):
+        raise SelfHitError("selfhits: --out must differ from the input file")
+    mask = SelfHitMask(radius=radius, boxes=[tuple(b) for b in (boxes or [])])
+    cloud_topics, native_topics = _pick_cloud_topics(
+        in_path, cfg["topics"]["pointcloud_topic"]
+    )
+    if not cloud_topics and not native_topics:
+        raise SelfHitError(
+            f"{in_path}: no PointCloud2 or /lidar/frames topics - nothing to filter"
+        )
+
+    stats = rewrite_clouds(
+        in_path, None if dry_run else out_path, cloud_topics, native_topics,
+        lambda _topic, _rec: mask,
+        metadata=("rocklabel_selfhits", {
+            "source": os.path.basename(in_path),
+            "mask": mask.describe(),
+            "radius_m": str(mask.radius),
+        }),
+        desc="selfhits",
+    )
+    kept_pts, removed_pts, frames = stats.kept, stats.removed, stats.frames
 
     label = "would remove" if dry_run else "removed"
     print(f"\n=== selfhits summary: {out_path if not dry_run else '(dry run)'} ===")
@@ -449,24 +514,15 @@ def run_selfhits(in_path: str, out_path: str, cfg: dict,
         print(f"  points {label}:  {removed_pts:,} of {seen:,} "
               f"({100.0 * removed_pts / seen:.2f}%)")
         print(f"  points kept:     {kept_pts:,}")
-    if per_frame:
-        pf = np.array(per_frame)
+    if stats.per_frame:
+        pf = np.array(stats.per_frame)
         print(f"  per scan:        median {np.median(pf):.1f}%  "
               f"min {pf.min():.1f}%  max {pf.max():.1f}%")
     if removed_pts == 0 and frames:
         print("  NOTHING was removed - the sensor may not be robot-mounted, or "
               "the radius is smaller than the machine. Try --dry-run with a "
               "larger --radius.")
-    if not dry_run:
-        print(f"  output size:     {os.path.getsize(out_path) / 1e6:.1f} MB "
-              f"(input {total / 1e6:.1f} MB)")
-        print(f"  input untouched: {in_path}")
-    if read_error is not None:
-        print(
-            f"  NOTE: input ended early at byte {pos} of {total} "
-            f"({100 * pos / max(total, 1):.0f}%): {type(read_error).__name__}. "
-            "Everything before that point was kept; the output file is valid."
-        )
+    print_rewrite_footer(stats, in_path, None if dry_run else out_path)
 
 
 def measure(in_path: str, cfg: dict, sample: int = 150,

@@ -1,0 +1,7 @@
+# Round 8: real volleyball-only models, each leaving two recordings out, so every volleyball recording has a fair real-data baseline.
+# (September's v1 model already covers the VB4+VB6 pair.)
+r8-vbcv-2-3 | --train VB4 VB5 VB6 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --val VB2 VB3 --no-lance-eval --epochs 20 --samples 2000
+r8-vbcv-5-7 | --train VB2 VB3 VB4 VB6 VB8 VB9 VB10 VB11 VB12 VB13 --val VB5 VB7 --no-lance-eval --epochs 20 --samples 2000
+r8-vbcv-8-9 | --train VB2 VB3 VB4 VB5 VB6 VB7 VB10 VB11 VB12 VB13 --val VB8 VB9 --no-lance-eval --epochs 20 --samples 2000
+r8-vbcv-10-11 | --train VB2 VB3 VB4 VB5 VB6 VB7 VB8 VB9 VB12 VB13 --val VB10 VB11 --no-lance-eval --epochs 20 --samples 2000
+r8-vbcv-12-13 | --train VB2 VB3 VB4 VB5 VB6 VB7 VB8 VB9 VB10 VB11 --val VB12 VB13 --no-lance-eval --epochs 20 --samples 2000

@@ -1,0 +1,7 @@
+# Round 1b: mining data, both together, seed repeats, and with the real volleyball scans.
+r1-mine12-v2        | --train SIM:mine-rough:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-both36-v2        | --train SIM:drive-rough:24@v2 SIM:mine-rough:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-both36-v2-s43    | --train SIM:drive-rough:24@v2 SIM:mine-rough:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r1-drive24-v2-s43   | --train SIM:drive-rough:24@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r1-both36+vb-v2     | --train SIM:drive-rough:24@v2 SIM:mine-rough:12@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --epochs 12 --samples 2000
+r0-pilot-v2-s43     | --train SIM:pilot:14@v2 --epochs 10 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

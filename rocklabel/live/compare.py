@@ -84,6 +84,10 @@ class Comparison:
     def path(self, slot: str) -> str:
         return self._paths.get(slot, "")
 
+    def window(self, slot: str):
+        """The viewer window showing ``slot``, or None (headless / closed)."""
+        return self._viz.get(slot)
+
     # ------------------------------------------------------------------ #
     # Writes that must reach every slot
     # ------------------------------------------------------------------ #
@@ -171,15 +175,17 @@ class Comparison:
 
     # -- internals ------------------------------------------------------ #
     def _build(self, checkpoint: str):
-        from rocklabel.live.scoring import LiveScorer, ScoreSettings
+        from rocklabel.live.geometric import build_scorer
+        from rocklabel.live.scoring import ScoreSettings
 
         anchor = self._scorers["a"]
         # The shared settings object is the whole point: two scorers reading
         # one ScoreSettings cannot disagree about the region, the interval or
         # anything else the panel touches.
         settings = anchor.settings if anchor is not None else ScoreSettings()
-        return LiveScorer(checkpoint, self._engine, device=self._device,
-                          settings=settings)
+        # Either window can hold a geometric model file as well as a network.
+        return build_scorer(checkpoint, self._engine, device=self._device,
+                            settings=settings)
 
     def _load_worker(self, slot: str, checkpoint: str) -> None:
         try:
@@ -259,7 +265,17 @@ class Comparison:
         """State, the two models, and anything that makes them incomparable."""
         a, b = self._scorers["a"], self._scorers["b"]
         note = ""
-        if a is not None and b is not None:
+        geometric = [getattr(x, "task", "") == "geometric" for x in (a, b)]
+        if a is not None and b is not None and any(geometric):
+            # Scan window and tuned thresholds mean nothing to the geometric
+            # model; what does matter is that its number is not a confidence.
+            which = "window 2" if geometric[1] else "window 1"
+            if all(geometric):
+                which = "both windows"
+            note = (f"{which}: geometric model - its value is the robot's cost "
+                    f"(drivable 0-0.5, buffer 0.5-0.85, obstacle 1), not a "
+                    f"network's confidence; one threshold slider drives both")
+        elif a is not None and b is not None:
             wa = float(getattr(a, "frame_window_s", 0.0))
             wb = float(getattr(b, "frame_window_s", 0.0))
             if abs(wa - wb) > 1e-6:

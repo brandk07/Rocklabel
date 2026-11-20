@@ -169,6 +169,12 @@ def register(
         local = pv - center
         # Jacobian row: d(residual)/d(rotation, translation).
         j_rot = np.cross(local, nv) / L  # scaled into translation-like units
+        u_up = None
+        if cfg.lock_yaw and up is not None:
+            # Remove heading from the problem entirely, so the translation
+            # solve is not coupled to a yaw step that will never be applied.
+            u_up = up / max(np.linalg.norm(up), 1e-12)
+            j_rot = j_rot - (j_rot @ u_up)[:, None] * u_up[None, :]
         J = np.concatenate([j_rot, nv], axis=1)
 
         # Normalized normal equations, so eigenvalues mean "average constraint
@@ -185,7 +191,8 @@ def register(
         # Solve in the eigenbasis and simply refuse to move along any direction
         # the geometry does not actually observe.
         keep = evals > cfg.degeneracy_threshold
-        suppressed = int((~keep).sum())
+        # A locked heading is unobserved by construction; don't count it.
+        suppressed = int((~keep).sum()) - (1 if u_up is not None else 0)
         g = evecs.T @ b
         y = np.where(keep, g / np.maximum(evals + cfg.damping, 1e-12), 0.0)
         x = evecs @ y
@@ -198,6 +205,8 @@ def register(
         if cfg.lock_roll_pitch and up is not None:
             u = up / max(np.linalg.norm(up), 1e-12)
             omega = u * float(u @ omega)
+        if u_up is not None:
+            omega = omega - u_up * float(u_up @ omega)
 
         # Clamp so one bad window cannot throw the trajectory.
         max_rot = math.radians(cfg.max_step_rot_deg)

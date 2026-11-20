@@ -1,0 +1,7 @@
+# Round 11b: the fourth arena style (second-style rocks + wall rocks + tall flat-topped boxes).
+r11-minev4-18      | --train SIM:mine-v4:18@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r11-v4-30          | --train SIM:mine-v4:18@v2 SIM:drive-v4:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r11-best32+v4-30   | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v4:18@v2 SIM:drive-v4:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r11-minev4-18-s43    | --train SIM:mine-v4:18@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r11-v4-30-s43        | --train SIM:mine-v4:18@v2 SIM:drive-v4:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r11-best32+v4-30-s43 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v4:18@v2 SIM:drive-v4:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

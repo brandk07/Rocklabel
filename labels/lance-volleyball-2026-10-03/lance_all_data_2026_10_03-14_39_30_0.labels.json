@@ -1,0 +1,11 @@
+{
+  "schema_version": 5,
+  "mcap_file": "lance_all_data_2026_10_03-14_39_30_0.mcap",
+  "run_id": "lance_all_data_2026_10_03-14_39_30_0",
+  "odom_frame": "odom",
+  "created": "2026-10-03T20:50:29Z",
+  "tool_version": "0.2.0",
+  "intensity_available": false,
+  "accumulator_voxel_m": 0.03,
+  "rocks": []
+}

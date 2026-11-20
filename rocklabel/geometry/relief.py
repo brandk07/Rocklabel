@@ -1,4 +1,5 @@
-"""Height above the local ground, so small objects stop hiding inside big terrain.
+"""Height above (and depth below) the local ground, so small objects and
+hollows stop hiding inside big terrain.
 
 Colouring a fused cloud by its raw height only works when the ground is flat and
 the colour ramp is tight around it. On real arena data neither holds: an outdoor
@@ -39,6 +40,7 @@ def ground_surface(
     open_m: float = 1.5,
     smooth_m: float = 0.6,
     floor_pct: float = 25.0,
+    close_m: float = 0.0,
 ) -> tuple[np.ndarray, tuple[float, float], float]:
     """Estimate the ground height under a cloud as a regular grid.
 
@@ -54,6 +56,11 @@ def ground_surface(
         floor_pct: percentile of the heights in a cell taken as its height. Not
             the minimum: one stray low return per cell would otherwise punch a
             hole through the ground everywhere.
+        close_m: if set, a greyscale *closing* of this width follows the
+            opening: grow every low spot shut, then shrink back. Hollows
+            narrower than it are bridged over at the height of the ground
+            around them, which is what measuring craters needs. 0 (the
+            default) leaves hollows in the ground, as rock relief wants.
 
     Returns:
         ``(grid (ni, nj), origin (x0, y0), cell_m)``, ready for
@@ -113,6 +120,10 @@ def ground_surface(
     k = max(3, int(round(open_m / cell_m)) | 1)  # odd, so the window is centred
     ground = maximum_filter(minimum_filter(flat, size=k, mode="nearest"),
                             size=k, mode="nearest")
+    if close_m > 0.0:
+        c = max(3, int(round(close_m / cell_m)) | 1)
+        ground = minimum_filter(maximum_filter(ground, size=c, mode="nearest"),
+                                size=c, mode="nearest")
     s = max(1, int(round(smooth_m / cell_m)) | 1)
     if s > 1:
         ground = uniform_filter(ground, size=s, mode="nearest")
@@ -160,7 +171,14 @@ def relief_above_ground(xyz: np.ndarray, cell_m: float = 0.15, open_m: float = 1
         return np.zeros(0)
     grid, origin, cell = ground_surface(pts, cell_m, open_m, smooth_m, floor_pct)
     rel = pts[:, 2] - sample_grid(grid, origin, cell, pts[:, :2])
+    return _recentre(pts, rel, grid.shape, origin, cell, open_m)
 
+
+def _recentre(pts: np.ndarray, rel: np.ndarray, shape: tuple[int, int],
+              origin: tuple[float, float], cell: float, window_m: float) -> np.ndarray:
+    """Shift ``rel`` so ordinary ground around each point reads zero.
+    Shared by the relief and the crater depth; ``window_m`` is the width of
+    the filter that made the ground surface."""
     # Re-centre the ground on zero. The opening's shrink step takes the *lowest*
     # height in its window, so the surface it leaves sits at the bottom of the
     # measurement noise rather than in the middle of it — and ordinary ground
@@ -173,13 +191,42 @@ def relief_above_ground(xyz: np.ndarray, cell_m: float = 0.15, open_m: float = 1
     # the opened surface, measured over the same window the opening used. A
     # rock is far smaller than that window, so it barely moves the typical
     # value and keeps its full height.
-    k = max(3, int(round(open_m / cell)) | 1)
-    flat = _cell_index(pts[:, :2], origin, cell, grid.shape)
+    k = max(3, int(round(window_m / cell)) | 1)
+    flat = _cell_index(pts[:, :2], origin, cell, shape)
     order = np.lexsort((rel, flat))
     cells, sorted_rel = flat[order], rel[order]
     starts = np.r_[0, np.flatnonzero(np.diff(cells)) + 1]
     counts = np.diff(np.r_[starts, cells.shape[0]])
-    per_cell = np.full(grid.size, np.nan)
+    per_cell = np.full(shape[0] * shape[1], np.nan)
     per_cell[cells[starts]] = sorted_rel[starts + counts // 2]  # per-cell median
-    bias = median_filter(_fill_holes(per_cell.reshape(grid.shape)), size=k, mode="nearest")
+    bias = median_filter(_fill_holes(per_cell.reshape(shape)), size=k, mode="nearest")
     return rel - sample_grid(bias, origin, cell, pts[:, :2])
+
+
+def depth_below_ground(xyz: np.ndarray, cell_m: float = 0.15, open_m: float = 1.5,
+                       close_m: float = 2.5, smooth_m: float = 0.6,
+                       ceil_pct: float = 75.0) -> np.ndarray:
+    """Depth of every point below the ground *around* it, in metres.
+
+    The crater counterpart of :func:`relief_above_ground`. The ground here is
+    estimated in two passes over the same height grid: the opening the relief
+    uses first removes everything that stands up (rocks, so they cannot drag
+    the ground around them up or down), then a closing ``close_m`` wide
+    bridges every hollow narrower than that at the height of the ground
+    around it. Each point's depth is how far below that bridge it sits.
+
+    The per-cell height is a high-ish percentile (``ceil_pct``) rather than
+    the relief's low one, so a cell's height is its surface and not one stray
+    low return. The same noise re-centring pulls ordinary ground to zero.
+
+    ``close_m`` must be comfortably wider than the widest crater, or the
+    crater floor becomes its own ground and reads as flat; terrain sag wider
+    than it survives as ground. Rocks read as negative depth.
+    """
+    pts = np.asarray(xyz, dtype=np.float64)
+    if pts.shape[0] == 0:
+        return np.zeros(0)
+    grid, origin, cell = ground_surface(pts, cell_m, open_m, smooth_m,
+                                        floor_pct=ceil_pct, close_m=close_m)
+    above = pts[:, 2] - sample_grid(grid, origin, cell, pts[:, :2])
+    return -_recentre(pts, above, grid.shape, origin, cell, close_m)

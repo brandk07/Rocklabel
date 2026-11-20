@@ -1,5 +1,5 @@
 """`rocklabel label`: accumulate the whole recording into one odom-frame cloud,
-then hand off to the interactive viewer for sphere labeling."""
+then hand off to the interactive viewer for labelling rocks and craters."""
 
 from __future__ import annotations
 
@@ -47,9 +47,16 @@ def default_labels_path(mcap_path: str, labels_root: str = "labels",
     return os.path.join(out_dir, basename)
 
 
+#: How far from the sensor the labeler's robot map takes returns. The robot
+#: itself uses 2.5 m, which leaves most of a recording blank.
+ROBOT_MAP_RANGE_M = 8.0
+
+
 def accumulate_cloud(mcap_path: str, cfg: dict, stride: int,
                      min_hits: int = 1, carve: bool = False,
                      carve_assumed_pose_uncertainty: float | None = None,
+                     robot_map: bool = False,
+                     robot_map_range: float | None = None,
                      ) -> tuple[np.ndarray, np.ndarray, np.ndarray, "ScanStream"]:
     """Fuse all (strided) scans into one voxel-accumulated odom-frame cloud.
 
@@ -65,10 +72,66 @@ def accumulate_cloud(mcap_path: str, cfg: dict, stride: int,
     :mod:`~rocklabel.geometry.carve`, which also deletes points a later beam is
     repeatedly seen to pass through. It remains opt-in until the labelled,
     per-rock Lance audit validates it.
+
+    ``robot_map`` builds instead the map cardinal-perception keeps on the robot
+    (the port in :class:`~rocklabel.geometry.traversability.RobotMap`, KSC 2026
+    settings): 2 cm voxels and any point a later beam passes near deleted.
+    Two things differ from the robot so the result is worth labelling on.
+    Returns are added (and beams delete) out to ``robot_map_range`` metres from
+    the sensor, default :data:`ROBOT_MAP_RANGE_M`, where the robot stops at
+    2.5 m. And nothing is dropped for being far from the robot, where the
+    robot forgets everything more than 9 m away, so the whole drive is still
+    there at the end. Scans are pooled into updates the way the live view
+    pools them.
     """
     voxel = cfg["labeler"]["accumulator_voxel_m"]
     stream = ScanStream(mcap_path, cfg, stride=stride, progress=True, desc="accumulate")
-    if carve:
+    start_pose = None   # robot pose at the first scan, for the labeler's marker
+    if robot_map and carve:
+        raise ValueError("pick either the robot map or ray carving, not both")
+    if robot_map:
+        from ..geometry.traversability import GeometricSettings, RobotMap
+        from ..live.robot_map import RobotMapAccum
+        reach = ROBOT_MAP_RANGE_M if robot_map_range is None else float(robot_map_range)
+        if not reach > 0:
+            raise ValueError("robot_map_range must be positive")
+        # An infinite crop box keeps every part of the drive in the map.
+        acc = RobotMap(GeometricSettings(map_range_m=reach, map_crop_m=float("inf")))
+        n_deleted = 0
+        pending: list = []      # (time, xyz, intensity, sensor position)
+
+        def fold() -> None:
+            nonlocal n_deleted
+            pts = np.concatenate([p[1] for p in pending])
+            inten = np.concatenate([p[2] for p in pending])
+            if not len(acc):
+                # The map takes its first update whole, as the robot does. Hold
+                # it to the range too, or far returns no beam can ever reach
+                # to delete stay for good now that nothing is cropped.
+                near = np.concatenate([
+                    np.linalg.norm(p[1] - p[3], axis=1) <= reach for p in pending])
+                pts, inten = pts[near], inten[near]
+            acc.add(pts, pending[-1][3], intensity=inten)
+            n_deleted += acc.deleted
+            pending.clear()
+
+        for scan in stream:
+            if start_pose is None:
+                start_pose = scan.T_odom_base
+            inten = (np.full(len(scan.xyz_odom), np.nan) if scan.intensity is None
+                     else scan.intensity)
+            pending.append((scan.time_s, scan.xyz_odom, inten, scan.T_odom_lidar[:3, 3]))
+            if pending[-1][0] - pending[0][0] >= RobotMapAccum.MIN_UPDATE_S:
+                fold()
+        if pending:
+            fold()
+        xyz = acc.pts.astype(np.float32)
+        inten = acc.inten.astype(np.float32)
+        if not np.isfinite(inten).any():
+            inten = np.zeros(len(xyz), np.float32)
+        # The robot's map keeps no hit counts: every point counts once.
+        counts = np.ones(len(xyz), np.int64)
+    elif carve:
         from ..geometry.carve import KFCMap, RayBatch
         pose_uncertainty = (
             np.nan if carve_assumed_pose_uncertainty is None
@@ -78,6 +141,8 @@ def accumulate_cloud(mcap_path: str, cfg: dict, stride: int,
             raise ValueError("carve_assumed_pose_uncertainty must be non-negative")
         acc = KFCMap(voxel=voxel)
         for scan in stream:
+            if start_pose is None:
+                start_pose = scan.T_odom_base
             acc.update_batch(RayBatch.one_group(
                 scan.xyz_odom,
                 scan.T_odom_lidar[:3, 3],
@@ -95,13 +160,19 @@ def accumulate_cloud(mcap_path: str, cfg: dict, stride: int,
     else:
         acc = VoxelAccumulator(voxel)
         for scan in stream:
+            if start_pose is None:
+                start_pose = scan.T_odom_base
             acc.add(scan.xyz_odom, scan.intensity)
         xyz, inten, counts = acc.result()
 
     print("\n=== accumulation summary ===")
     for line in stream.counters.summary_lines():
         print("  " + line)
-    print(f"  voxels:                {len(xyz)} @ {voxel} m")
+    if robot_map:
+        print(f"  robot map:             {len(xyz)} points @ 0.02 m, returns out "
+              f"to {reach:g} m, {n_deleted} deleted by beams over the run")
+    else:
+        print(f"  voxels:                {len(xyz)} @ {voxel} m")
     if carve:
         print(f"  ray carving:           deleted {acc.n_deleted} map points "
               f"after repeated free-space evidence")
@@ -125,6 +196,8 @@ def accumulate_cloud(mcap_path: str, cfg: dict, stride: int,
         lo, hi = xyz.min(axis=0), xyz.max(axis=0)
         print(f"  bounding box:          x [{lo[0]:.2f}, {hi[0]:.2f}]  y [{lo[1]:.2f}, {hi[1]:.2f}]  z [{lo[2]:.2f}, {hi[2]:.2f}]")
     print(f"  recording duration:    {stream.info.duration_s:.1f} s")
+    # Riding on the stream keeps the return shape every caller unpacks.
+    stream.start_pose = start_pose
     return xyz, inten, counts, stream
 
 
@@ -132,7 +205,9 @@ def run_label(mcap_path: str, cfg: dict, labels_path: str | None, stride: int | 
               z_min: float | None, z_max: float | None,
               dump_accumulated: str | None = None, fallback_viewer: bool = False,
               min_hits: int | None = None, carve: bool = False,
-              carve_assumed_pose_uncertainty: float | None = None) -> None:
+              carve_assumed_pose_uncertainty: float | None = None,
+              robot_map: bool = False,
+              robot_map_range: float | None = None) -> None:
     lcfg = cfg["labeler"]
     stride = stride if stride is not None else lcfg["stride"]
     z_min = z_min if z_min is not None else lcfg["z_min"]
@@ -145,12 +220,13 @@ def run_label(mcap_path: str, cfg: dict, labels_path: str | None, stride: int | 
     # frame to whatever the label file says before a single scan is read.
     labels_path = labels_path or default_labels_path(mcap_path)
     resumed = load_labels(labels_path) if os.path.exists(labels_path) else None
-    if resumed is not None and resumed.rocks:
+    # Craters are world coordinates too, so a crater-only file pins it as well.
+    if resumed is not None and resumed.all_labels():
         cfg = pin_level_to_labels(cfg, resumed.level)
 
-    xyz, inten, _counts, stream = accumulate_cloud(
+    xyz, inten, counts, stream = accumulate_cloud(
         mcap_path, cfg, stride, min_hits, carve,
-        carve_assumed_pose_uncertainty,
+        carve_assumed_pose_uncertainty, robot_map, robot_map_range,
     )
     if len(xyz) == 0:
         raise SystemExit("No points accumulated - check topic/frame configuration with 'rocklabel inspect'.")
@@ -162,7 +238,8 @@ def run_label(mcap_path: str, cfg: dict, labels_path: str | None, stride: int | 
 
     if resumed is not None:
         labelset = resumed
-        print(f"Resuming {len(labelset.rocks)} existing labels from {labels_path}")
+        print(f"Resuming {len(labelset.rocks)} rocks, {len(labelset.craters)} "
+              f"craters and {len(labelset.trenches)} trenches from {labels_path}")
     else:
         labelset = LabelSet()
         print(f"Starting new label set; will save to {labels_path}")
@@ -181,4 +258,6 @@ def run_label(mcap_path: str, cfg: dict, labels_path: str | None, stride: int | 
     if fallback_viewer:
         viewer.run_labeler_fallback(xyz, inten, labelset, labels_path, cfg)
     else:
-        viewer.run_labeler_gui(xyz, inten, labelset, labels_path, cfg, z_min=z_min, z_max=z_max)
+        viewer.run_labeler_gui(xyz, inten, labelset, labels_path, cfg, z_min=z_min, z_max=z_max,
+                               counts=counts,
+                               start_pose=getattr(stream, "start_pose", None))

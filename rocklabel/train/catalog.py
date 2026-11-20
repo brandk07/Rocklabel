@@ -77,6 +77,35 @@ CATALOG: dict[str, tuple[str, str, str]] = {
         "for the classifier: 8 of 54 rocks found at its own threshold, with a "
         "confidence gap of +0.10. Kept only as the other half of a pair."),
 
+    # -- not networks ----------------------------------------------------------
+    "geometric/robot": (
+        "Geometric traversability · the robot as it runs today", "reference",
+        "Not a network: the robot's own traversability cost, ported - obstacle "
+        "where the ground rises 15 cm within 30 cm, a buffer round it, a "
+        "slope-and-roughness cost elsewhere - read off a port of its carving "
+        "map. No memory, so every update stands alone. Put it beside a network in Live view or "
+        "grade it with Map evaluation. Made by 'Geometric model: make one'."),
+    "geometric/robot-memory": (
+        "Geometric traversability · with memory", "active",
+        "The robot's traversability cost plus a memory: each cell shows the "
+        "average cost of its recent looks, forgetting with a 60 s half-life. The question it answers is whether geometry that remembers "
+        "is good enough to make the rock network unnecessary."),
+    "geometric/robot-recorded": (
+        "Geometric traversability · robot's recorded output", "reference",
+        "Computes nothing: plays back what the robot itself published on "
+        "/cardinal_perception/traversibility_points while the recording was "
+        "made, in step with the replay. The ground truth for what the robot's "
+        "planner saw. Only works where the robot's full bag sits beside the "
+        "recording (the KSC 2026 arena run)."),
+    "geometric/robot-recorded-memory": (
+        "Geometric traversability · robot's recorded output, with memory", "active",
+        "The robot's own published output with the 60 s memory added: what "
+        "the robot would have seen with nothing changed but a memory."),
+    "geometric": (
+        "Geometric traversability", "active",
+        "Not a network: the robot's height test with your own settings, made "
+        "by 'Geometric model: make one'."),
+
     # -- the clutter-augmentation sweep -------------------------------------
     "stray/cls-stray": (
         "Classifier · clutter-trained (11 folds)", "active",

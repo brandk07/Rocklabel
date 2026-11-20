@@ -1,0 +1,5 @@
+# Round 0 (pilot runs, smooth ground): does the fusing variant matter?
+r0-pilot-v1   | --train SIM:pilot:14 --epochs 10 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r0-pilot-v1c  | --train SIM:pilot:14@v1c --epochs 10 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r0-pilot-v2   | --train SIM:pilot:14@v2 --epochs 10 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r0-pilot-v3   | --train SIM:pilot:14@v3 --epochs 10 --samples 2000 --drop-channels bright_mean bright_max has_bright

@@ -337,6 +337,22 @@ def _refine_on_ground(pooled: np.ndarray, sensors: np.ndarray, lcfg: dict,
     )
 
 
+def _replayable(rot: np.ndarray) -> np.ndarray:
+    """The same levelling with its turn about vertical removed.
+
+    A measured rotation is "level the floor" by the shortest route, which in
+    general also turns the cloud a little about vertical - 3-5 deg for a
+    sensor held 30-45 deg nose-down with some roll. A label file records only
+    roll and pitch, and :func:`pin_level_to_labels` rebuilds the frame from
+    those two numbers, so that turn was lost: reopening the file, or
+    generating from it, put every label 5 cm off per metre from the origin.
+    Rebuilding the rotation from its own roll and pitch here makes the frame
+    labels are drawn in the one a replay reproduces. Which way a levelled
+    cloud faces is arbitrary, so nothing else is lost.
+    """
+    return mount_rotation(*roll_pitch_deg(rot))
+
+
 def _solve_auto(pooled: np.ndarray, sensors: np.ndarray,
                 lcfg: dict) -> LevelSolution | None:
     """Measure the tilt without being told anything, and never raise.
@@ -362,6 +378,7 @@ def _solve_auto(pooled: np.ndarray, sensors: np.ndarray,
         rot, floor_z, frac = seed, None, 0.0
         source, inlier = "auto", 0.0
         note = (note + "; " if note else "") + "no usable floor fit — kept the path seed"
+    rot = _replayable(rot)
 
     if tilt_deg(rot) < ALREADY_LEVEL_DEG:
         print(f"\n=== levelling ===\n  already level ({tilt_deg(rot):.1f} deg) — "
@@ -429,7 +446,7 @@ def solve_level(cfg: dict, raw_stream_factory) -> LevelSolution | None:
             "level.min_inlier_frac if you trust it, or use level.mode='manual'."
         )
 
-    rot = level_rotation_for_up(normal) @ seed
+    rot = _replayable(level_rotation_for_up(normal) @ seed)
     # The rotation is about the origin, which preserves the plane's
     # perpendicular distance from it; once the normal is +z that distance
     # *is* the floor height.

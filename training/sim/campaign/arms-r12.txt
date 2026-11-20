@@ -1,0 +1,7 @@
+# Round 12: same recipes with corrected labels (SIM_LABELS=fixed): the arena's column and rock divider marked as rocks.
+r12-fx-best32       | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r12-fx-good67       | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r12-fx-best32+v4-30 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v4:18@v2 SIM:drive-v4:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r12-fx-best32-s43       | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r12-fx-good67-s43       | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r12-fx-best32+v4-30-s43 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v4:18@v2 SIM:drive-v4:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

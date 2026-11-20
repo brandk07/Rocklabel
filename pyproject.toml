@@ -38,4 +38,6 @@ include = ["rocklabel*"]
 rocklabel = [
     "dashboard/templates/*.html", "dashboard/static/*",
     "live/webui/templates/*.html", "live/webui/static/*",
+    # The Lance replay is a shell script plus a Foxglove layout.
+    "lancereplay/run.sh", "lancereplay/*.json",
 ]

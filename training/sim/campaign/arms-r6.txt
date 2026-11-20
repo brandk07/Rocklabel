@@ -1,0 +1,5 @@
+# Round 6: 25-minute runs against 7-minute runs, same arenas kind and same number of runs.
+r6-crowdlong6       | --train SIM:mine-crowd-long:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r6-crowdshort6      | --train SIM:mine-crowd:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r6-crowdlong6-s43   | --train SIM:mine-crowd-long:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r6-crowdshort6-s43  | --train SIM:mine-crowd:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

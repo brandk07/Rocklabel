@@ -1,0 +1,5 @@
+# Round 9: the third arena style (rocks sized like the real ones, rocks by walls, 5 cm bump cap).
+r9-v3-30            | --train SIM:mine-v3:18@v2 SIM:drive-v3:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r9-v3-30-s43        | --train SIM:mine-v3:18@v2 SIM:drive-v3:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r9-v3-30+crowd20+rougher12     | --train SIM:mine-v3:18@v2 SIM:drive-v3:12@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r9-v3-30+crowd20+rougher12-s43 | --train SIM:mine-v3:18@v2 SIM:drive-v3:12@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

@@ -1,0 +1,8 @@
+# Round 1: which kind of simulated data, on its own and with the volleyball scans.
+r1-sim-drive24     | --train SIM:drive-rough:24 --epochs 16 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-sim-mine12      | --train SIM:mine-rough:12 --epochs 16 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-sim-drive12     | --train SIM:drive-rough:12 --epochs 16 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-sim-both36      | --train SIM:drive-rough:24 SIM:mine-rough:12 --epochs 16 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-sim-smooth14    | --train SIM:pilot:14 --epochs 16 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-sim36+vb        | --train SIM:drive-rough:24 SIM:mine-rough:12 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --epochs 16 --samples 2000
+r1-sim36+vb-nobright | --train SIM:drive-rough:24 SIM:mine-rough:12 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --epochs 16 --samples 2000 --drop-channels bright_mean bright_max has_bright

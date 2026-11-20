@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -1323,3 +1324,149 @@ def test_the_deployment_model_is_the_shortcut_not_the_top_score(project):
     assert ck["best_of_experiment"] is True, "unscored, but still the one to offer"
     # A deployment fit holds nothing out, so the label must not claim it did.
     assert "held out" not in ck["name"] and "trained on everything" in ck["name"]
+
+
+def test_lance_replay_form_builds_the_command_the_cli_accepts():
+    """The replay card sends every model as one --checkpoint (nargs="+") and
+    leaves the recording out when blank, so the CLI's competition-run default
+    applies."""
+    from rocklabel.cli import build_parser
+
+    argv = spec.build_argv(spec.COMMANDS_BY_ID["lance-replay"],
+                           {"checkpoint": "/a/final.pt, /b/final.pt", "rate": 2.0,
+                            "open_foxglove": True, "recording": ""})
+    assert argv[:2] == ["rocklabel", "lance-replay"]
+    i = argv.index("--checkpoint")
+    assert argv[i + 1:i + 3] == ["/a/final.pt", "/b/final.pt"]
+    args = build_parser().parse_args(argv[1:])
+    assert args.checkpoint == ["/a/final.pt", "/b/final.pt"]
+    assert args.rate == 2.0 and args.open_foxglove
+    assert args.recording.endswith("lance_raw_data_2026_05_20-12_50_53_0.mcap")
+
+
+def test_map_model_picker_lists_models_trained_outside_the_project(project, tmp_path):
+    """The sim campaign trains map models in lanceDataSim/simdata, not under
+    training/experiments; the pickers must offer them, by absolute path."""
+    own = project / "training" / "experiments" / "mapnet-v1" / "mine"
+    own.mkdir(parents=True)
+    (own / "final.pt").write_bytes(b"w")
+    sim = tmp_path / "elsewhere" / "simdata" / "experiments"
+    run = sim / "mapnet" / "final-sim"
+    run.mkdir(parents=True)
+    (run / "final.pt").write_bytes(b"w")
+    (run / "log.csv").write_text("epoch,LANCE_cov@200\n0,0.71\n")
+
+    models = inventory.map_models(str(project), extra_dirs=[str(sim)])
+    by_name = {m["name"]: m for m in models}
+    assert by_name["mine"]["path"] == os.path.join(
+        "training", "experiments", "mapnet-v1", "mine", "final.pt")
+    assert by_name["final-sim"]["path"] == str(run / "final.pt")
+    assert by_name["final-sim"]["group"] == "sim: mapnet"
+    assert "0.71" in by_name["final-sim"]["note"]
+    # A missing extra folder is skipped, not an error.
+    assert inventory.map_models(str(project), extra_dirs=[str(tmp_path / "nope")])
+
+
+def test_lance_replay_refuses_a_recording_without_robot_topics(tmp_path):
+    from rocklabel.lancereplay.cli import check_recording
+
+    assert "no such recording" in check_recording(str(tmp_path / "missing.mcap"))
+    bad = tmp_path / "junk.mcap"
+    bad.write_bytes(b"not an mcap")
+    assert "not a readable .mcap" in check_recording(str(bad))
+
+
+def test_lance_replay_average_box_reaches_the_cli():
+    from rocklabel.cli import build_parser
+
+    argv = spec.build_argv(spec.COMMANDS_BY_ID["lance-replay"],
+                           {"checkpoint": "/a/final.pt, /b/final.pt", "average": True})
+    args = build_parser().parse_args(argv[1:])
+    assert args.average and args.checkpoint == ["/a/final.pt", "/b/final.pt"]
+
+
+def test_lance_replay_refuses_more_models_than_foxglove_shows(tmp_path, monkeypatch, capsys):
+    """Five models cannot go side by side (the layout has m1..m4); averaging
+    them into one is fine."""
+    from rocklabel.cli import build_parser
+    from rocklabel.lancereplay import cli as lr
+
+    monkeypatch.setattr(lr, "check_recording", lambda p: None)
+    monkeypatch.setattr(lr, "check_checkpoint", lambda p: None)
+    execs = []
+    monkeypatch.setattr(lr.os, "execv", lambda prog, argv: execs.append(argv))
+    monkeypatch.setattr("rocklabel.lancereplay.layout.ensure_layout",
+                        lambda ros_ws=None: "layout.json")
+    five = [str(tmp_path / f"m{i}" / "final.pt") for i in range(5)]
+    args = build_parser().parse_args(["lance-replay", "--checkpoint", *five])
+    assert lr.run(args) == 1 and not execs
+    assert "up to 4" in capsys.readouterr().err
+    args = build_parser().parse_args(["lance-replay", "--checkpoint", *five, "--average"])
+    lr.run(args)
+    assert execs and "--average" in execs[0]
+    assert execs[0][2].endswith(".mcap"), "the recording goes first, before the model list"
+
+
+def test_lance_replay_rejects_an_unreadable_checkpoint(tmp_path):
+    from rocklabel.lancereplay.cli import check_checkpoint
+
+    bad = tmp_path / "final.pt"
+    bad.write_bytes(b"not a checkpoint")
+    assert "not a readable checkpoint" in check_checkpoint(str(bad))
+
+
+def _leaves(node):
+    if isinstance(node, str):
+        yield node
+    else:
+        yield from _leaves(node["first"])
+        yield from _leaves(node["second"])
+
+
+def test_foxglove_layout_puts_the_rock_model_tab_first_in_the_lance_layout(tmp_path):
+    from rocklabel.lancereplay import layout
+
+    lance = {"configById": {
+        "Tab!top": {"activeTabIdx": 2, "tabs": [{"title": "DASHBOARD", "layout": "Plot!a"}]},
+        "Plot!a": {"paths": []}}, "globalVariables": {"g": 1}, "userNodes": {},
+        "playbackConfig": {"speed": 1}, "layout": "Tab!top"}
+    src = tmp_path / "src" / "foxglove_layout.json"
+    src.parent.mkdir()
+    src.write_text(json.dumps(lance))
+    out = tmp_path / "out.json"
+    layout.ensure_layout(str(tmp_path), out=str(out))
+    d = json.loads(out.read_text())
+    cfg = d["configById"]
+    top = cfg[d["layout"]]
+    assert [t["title"] for t in top["tabs"]] == ["ROCK MODEL", "DASHBOARD"]
+    assert top["activeTabIdx"] == 0 and d["globalVariables"] == {"g": 1}
+    sub = cfg[top["tabs"][0]["layout"]]
+    assert [t["title"] for t in sub["tabs"]] == ["Replay", "Compare", "Overlay", "Stats"]
+    for tab in sub["tabs"]:
+        panels = list(_leaves(tab["layout"]))
+        assert all(p in cfg for p in panels), tab["title"]
+        kinds = {p.split("!")[0] for p in panels}
+        assert {"Parameters", "CallService", "DiagnosticSummary"} <= kinds, tab["title"]
+    # The Compare grid shows m1..m4, each from its own topics, cameras in step.
+    compare = [cfg[p] for p in _leaves(sub["tabs"][1]["layout"]) if p.startswith("3D!")]
+    assert len(compare) == 4 and all(c["scene"]["syncCamera"] for c in compare)
+    for i, c in enumerate(compare, 1):
+        assert c["topics"][f"/rock_model/m{i}/cells"]["colorField"] == "prob"
+    speeds = [cfg[p]["requestPayload"] for p in cfg if p.startswith("CallService!")
+              and cfg[p]["serviceName"] == "/rosbag2_player/set_rate"]
+    assert any('"rate": 2.0' in s for s in speeds)
+
+
+def test_foxglove_layout_stands_alone_without_the_lance_layout(tmp_path):
+    from rocklabel.lancereplay import layout
+
+    d = layout.build(None)
+    root = d["configById"][d["layout"]]
+    assert [t["title"] for t in root["tabs"]] == ["Replay", "Compare", "Overlay", "Stats"]
+    assert layout.lance_layout_path(str(tmp_path)) is None
+
+
+def test_lance_replay_script_parses():
+    from rocklabel.lancereplay.cli import RUN_SH
+
+    assert subprocess.run(["bash", "-n", RUN_SH]).returncode == 0

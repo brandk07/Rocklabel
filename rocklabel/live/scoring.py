@@ -67,6 +67,11 @@ class ScoreSettings:
     """
 
     enabled: bool = True
+    #: What each pass scores. "map": the robot's map the viewer shows (when
+    #: the accumulated cloud is the robot's map; otherwise the scans), so
+    #: carved-away phantom returns never reach the model. "scans": the
+    #: freshest raw scans, the distribution the networks were trained on.
+    input: str = "map"
     interval_sec: float = 0.5
     #: Seconds of recent scans scored per pass. 0 = the single latest batch,
     #: which matches how the training data was generated (frame_window_s: 0).
@@ -634,14 +639,17 @@ class LiveScorer:
             return
 
         base = self._engine.current_pose()[0]
-        keep = self.crop_mask(pts, base)
-        n_in = int(keep.sum())
         # Free-space evidence is fed the WHOLE fresh window, not the cropped
         # and subsampled cloud the model is about to see. A beam that ends on
         # the floor beyond a false detection is the evidence being looked for,
         # and the crop that keeps walls and ceilings out of the model would
         # throw exactly those beams away.
         self._observe_free_space(pts, origins, stamps)
+        mapped = self.map_input()
+        if mapped is not None:
+            pts, inten = mapped
+        keep = self.crop_mask(pts, base)
+        n_in = int(keep.sum())
         self._last_in_region = n_in
         if n_in < int(g["min_neighbors"]):
             # An empty region is the single most common live-scoring failure
@@ -670,6 +678,17 @@ class LiveScorer:
         if scored is None:
             return
         self._finish_pass(scored, t0)
+
+    def map_input(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """The robot's map as this pass's cloud, when set to score from it and
+        the engine keeps one; None means score the scans."""
+        if self.settings.input != "map":
+            return None
+        snap = getattr(self._engine, "map_snapshot", None)
+        got = snap() if callable(snap) else None
+        if got is None or not len(got[0]):
+            return None
+        return np.asarray(got[0], np.float64), np.asarray(got[1], np.float32)
 
     def _finish_pass(self, scored, t0: float) -> None:
         """Merge one pass's ``(centers, probs)`` into the map and publish it."""

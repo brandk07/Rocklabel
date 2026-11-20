@@ -1,0 +1,7 @@
+# Round 10: larger mixes of the styles that worked (crowded, second style, rougher 5 cm cap), and long runs added to the best mix.
+r10-v2all35        | --train SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r10-good67         | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r10-best32+long6   | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-crowd-long:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r10-v2all35-s43      | --train SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r10-good67-s43       | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r10-best32+long6-s43 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-crowd-long:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

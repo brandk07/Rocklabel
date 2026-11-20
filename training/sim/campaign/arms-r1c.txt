@@ -1,0 +1,7 @@
+# Round 1c: mining seed repeats; crowded arenas (clusters, blocks, more rocks).
+r1-mine12-v2-s43     | --train SIM:mine-rough:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r1-mine12-v2-s44     | --train SIM:mine-rough:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44
+r1-drivecrowd19-v2   | --train SIM:drive-crowd:19@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-minecrowd5-v2     | --train SIM:mine-crowd:5@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-mine5-v2          | --train SIM:mine-rough:5@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-mine12-v3         | --train SIM:mine-rough:12@v3 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright

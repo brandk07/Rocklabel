@@ -1,0 +1,8 @@
+# Round 2: more mining data; with real volleyball; on top of real arena labels.
+r2-mine32-v2         | --train SIM:mine-rough:32@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r2-mine32-v2-s43     | --train SIM:mine-rough:32@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r2-mine32+vb-v2      | --train SIM:mine-rough:32@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --epochs 12 --samples 2000
+r2-mine32+drive24-v2 | --train SIM:mine-rough:32@v2 SIM:drive-rough:24@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r2-mine20b-v2        | --train SIM:mine-rough:12-32@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r2-foldA+vb+mine32   | --train SIM:mine-rough:32@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --lance-fold A --epochs 12 --samples 2000
+r2-foldB+vb+mine32   | --train SIM:mine-rough:32@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --lance-fold B --epochs 12 --samples 2000

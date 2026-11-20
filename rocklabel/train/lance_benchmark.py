@@ -91,7 +91,10 @@ def run(args) -> None:
     device = torch.device(args.device)
     torch.set_num_threads(4)
     root = Path(args.experiments)
-    paths = sorted(root.rglob(getattr(args, "pattern", None) or "best.pt"))
+    # Geometric model files are not networks and have no candidate scores to
+    # rank; their arena number comes from mapeval.
+    paths = sorted(p for p in root.rglob(getattr(args, "pattern", None) or "best.pt")
+                   if "geometric" not in p.relative_to(root).parts[:1])
     if args.limit:
         paths = paths[:args.limit]
     splits = {

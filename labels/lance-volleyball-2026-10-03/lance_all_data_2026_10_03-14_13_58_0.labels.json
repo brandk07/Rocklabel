@@ -1,0 +1,17 @@
+{
+  "schema_version": 5,
+  "mcap_file": "lance_all_data_2026_10_03-14_13_58_0.mcap",
+  "run_id": "lance_all_data_2026_10_03-14_13_58_0",
+  "odom_frame": "odom",
+  "created": "2026-10-03T20:43:11Z",
+  "tool_version": "0.2.0",
+  "intensity_available": false,
+  "accumulator_voxel_m": 0.03,
+  "rocks": [],
+  "level": {
+    "mode": "auto",
+    "roll_deg": 3.8985,
+    "pitch_deg": -7.9561,
+    "floor_z": 0.2765
+  }
+}

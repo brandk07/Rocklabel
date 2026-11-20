@@ -1,0 +1,8 @@
+# Round 4: arena variant 2 (irregular craters, bigger clusters, more blocks); best sim on top of real arena labels.
+r4-minev2-23           | --train SIM:mine-v2:23@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r4-crowd39-v2-s43      | --train SIM:mine-crowd:20@v2 SIM:drive-crowd:19@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r4-crowd39+minev2      | --train SIM:mine-crowd:20@v2 SIM:drive-crowd:19@v2 SIM:mine-v2:23@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r4-minev2-23-s43       | --train SIM:mine-v2:23@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r4-foldA+vb+crowd39    | --train SIM:mine-crowd:20@v2 SIM:drive-crowd:19@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --lance-fold A --epochs 12 --samples 2000
+r4-foldB+vb+crowd39    | --train SIM:mine-crowd:20@v2 SIM:drive-crowd:19@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --lance-fold B --epochs 12 --samples 2000
+r4-foldB+vb+mine32-s43 | --train SIM:mine-rough:32@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --lance-fold B --epochs 12 --samples 2000 --seed 43

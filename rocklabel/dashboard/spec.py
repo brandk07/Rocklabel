@@ -33,9 +33,21 @@ from ..train.phantom_modes import PHANTOM_MODES
 # a knob retuned in rocklabel/slam/config.py moves the form with it. The module
 # is plain dataclass fields with no heavy imports, which keeps spec.py torch-free.
 from ..slam.config import AltSlamConfig as _SlamConfig
+from ..recording.fixpath import DEFAULT_BLEND_S as _FIXPATH_BLEND
+from ..recording.fixpath import DEFAULT_SCALE_M as _FIXPATH_SCALE
+from ..recording.trackslam import DEFAULT_STRIDE as _TRACKSLAM_STRIDE
+from ..recording.nearview import DEFAULT_ALWAYS_KEEP_M as _NEARVIEW_KEEP
+from ..recording.nearview import DEFAULT_CELL_M as _NEARVIEW_CELL
+from ..recording.nearview import DEFAULT_SLACK_M as _NEARVIEW_SLACK
 from ..recording.selfhits import DEFAULT_RADIUS as _SELFHIT_RADIUS
 
 _SLAM_DEFAULTS = _SlamConfig()
+
+# The geometric model's real defaults (a torch-free dataclass).
+from ..geometry.traversability import GeometricSettings as _GeoSettings  # noqa: E402
+from ..geometry.traversability import SOURCES as _GEO_SOURCES  # noqa: E402
+
+_GEO = _GeoSettings()
 
 #: Early-stop patience, read from the training defaults rather than repeated.
 #: It was repeated once, and the form went on offering 6 for months after the
@@ -49,7 +61,7 @@ STAGES = [
     {"id": "triage", "title": "Triage", "blurb": "Understand and clean a recording."},
     {"id": "slam", "title": "Solve poses", "blurb": "Work out where the sensor was, "
                                                     "scan by scan."},
-    {"id": "label", "title": "Label", "blurb": "Mark where the rocks are."},
+    {"id": "label", "title": "Label", "blurb": "Mark where the rocks and craters are."},
     {"id": "dataset", "title": "Dataset", "blurb": "Turn labels into training data."},
     {"id": "train", "title": "Train", "blurb": "Fit and evaluate the classifiers."},
     {"id": "deploy", "title": "Deploy", "blurb": "Run a trained model on real data."},
@@ -625,7 +637,10 @@ COMMANDS: list[Command] = [
                        "threshold, display mode, rock outlines — so the model is "
                        "the only thing that differs between them. With 'Browser "
                        "control panel' on you can also open, close and re-pick "
-                       "both models while it is running."),
+                       "both models while it is running. Pick one of the "
+                       "'Geometric traversability' entries here to put the "
+                       "robot's own traversability cost (with or without "
+                       "memory) beside a network."),
             *_region_params(),
             Param("floor_band", "text", "Floor band (m)", arg="--floor-band",
                   repeat=True, nargs=True, placeholder="-0.05, 0.6",
@@ -635,6 +650,25 @@ COMMANDS: list[Command] = [
                        "the z band whenever the sensor height wanders. Needs "
                        "levelling, which is on by default."),
             *_floating_params(),
+            Param("map_mode", "enum", "Accumulated cloud", arg="--map-mode",
+                  choices=["robot", "frames", "carve"], default="robot",
+                  help="What the cloud on screen is, and what the models score. "
+                       "'robot' is the robot's own map, as cardinal-perception "
+                       "builds it on Lance: one point per 2 cm, returns added "
+                       "within 2.5 m of the sensor, and any point a later beam "
+                       "passes through deleted - so phantom returns, dust and "
+                       "moved soil are carved away and the surface comes out "
+                       "smooth. 'frames' is the old view: the most recent scans "
+                       "as they came, phantoms and all, until they age out. "
+                       "'carve' is the experimental cautious carving map below."),
+            Param("score_from", "enum", "Models score", arg="--score-from",
+                  choices=["map", "scans"], default="map",
+                  help="'map' feeds every model the robot's map the viewer "
+                       "shows (needs 'Accumulated cloud' = robot; otherwise it "
+                       "falls back to scans), so nothing the beams carved away "
+                       "reaches a model. 'scans' feeds the freshest raw scans, "
+                       "which is what the networks were trained on. Switchable "
+                       "while running from the browser panel ('Score from')."),
             Param("carve", "bool", "Ray carving (experimental)", arg="--carve",
                   advanced=True,
                   help="Changes what the accumulated cloud *is*. Normally it "
@@ -748,6 +782,114 @@ COMMANDS: list[Command] = [
         ],
         presets=[_HANDHELD, _SEG_SLAB],
     ),
+    Command(
+        id="lance-replay", bin="rocklabel", sub="lance-replay", stage="deploy",
+        tier="core",
+        icon="🛰",
+        title="Replay through Lance",
+        tagline="Replay a robot recording through Lance's own mapping, with up to "
+                "four map models scoring the map it builds. Watch and steer it in "
+                "Foxglove.",
+        what="Plays the recording's raw lidar and IMU into cardinal-perception — "
+             "the robot's real localisation and mapping code, run fresh from the "
+             "Lance ROS workspace with the team's lance2_perception replay "
+             "preset — and runs a map model on the map it builds, about once a "
+             "second, as the map grows. Nothing the robot recorded on the day "
+             "(its poses or its saved map) is used. The robot's map and the "
+             "model's rock calls are published as ROS topics and shown in "
+             "Foxglove.",
+        why="To see what a map model would do on the robot: on the map Lance "
+            "itself builds, at the rate it builds it, rather than on rocklabel's "
+            "own accumulation (which is what Live view and the arena grading "
+            "use).",
+        notes=[
+            "Only robot recordings work: a ROS 2 bag with /multiscan/lidar_scan "
+            "and /multiscan/imu. Today that is the competition run. The "
+            "volleyball recordings are lidarrig files with no robot topics, and "
+            "the job refuses them with that reason.",
+            "Only single-output map models (the mapnet runs) load. The "
+            "three-kind rock/crater/trench model and the per-point classifiers "
+            "are refused up front.",
+            "Foxglove, once: Layouts → Import from file → "
+            "rocklabel/lancereplay/foxglove-layout.json. It is the Lance team's "
+            "layout with a ROCK MODEL tab in front, and it works for any models "
+            "you pick here, so you import it again only when this file says the "
+            "layout was rebuilt.",
+            "Each run: tick 'Open Foxglove', or connect to ws://localhost:8766 "
+            "by hand. ROCK MODEL has four tabs: Replay (height and model 1's "
+            "confidence side by side), Compare (models 1-4 in a grid, cameras "
+            "moving together), Overlay (every model's rock outlines on one map, "
+            "in its own colour: m1 orange, m2 cyan, m3 lime, m4 magenta) and "
+            "Stats.",
+            "Every tab has the controls down the left: pause/resume and speed "
+            "buttons, Model settings (threshold, outline settings, pause the "
+            "model, scoring interval; changes apply at once) and readouts "
+            "(position in the recording, real speed, rocks per model). In any "
+            "3D view, the panel's settings switch each layer on and off and "
+            "change what the points are coloured by: 'prob' for confidence, "
+            "'height' for height above the floor.",
+            "The robot's map is tilted about 2-2.6° (Lance runs with gravity "
+            "alignment off), so each map is levelled with a ground-plane fit "
+            "before scoring. While the robot sits parked at the start, the map "
+            "is too small to measure, so the first readings are unlevelled.",
+            "Lance's map keeps one point per 2 cm voxel, added within 2.5 m of "
+            "the robot, so it is far sparser per cell than the raw returns the "
+            "map models were trained on. These scores are not graded against "
+            "the arena labels yet.",
+            "Stop ends the whole ROS replay. Change the models by stopping and "
+            "running again. Rewinding is not offered: Lance's map only grows, "
+            "so a rewound replay would score a map from the future.",
+        ],
+        params=[
+            Param("recording", "path", "Robot recording", source="recordings",
+                  help="A ROS 2 bag from the robot. Leave empty for the "
+                       "competition run (recordings/archive/misc/"
+                       "lance_raw_data_2026_05_20-12_50_53_0.mcap)."),
+            Param("checkpoint", "path", "Map model(s)", arg="--checkpoint",
+                  source="map_models", repeat=True, nargs=True,
+                  help="One map-model final.pt, or up to four to compare side by "
+                       "side (m1, m2, ... in the order picked). The 'sim:' groups "
+                       "are the models trained in lanceDataSim/simdata. Leave "
+                       "empty for the hand-over model, final-deploy-vb+arena+sim67."),
+            Param("average", "bool", "Average them into one", arg="--average",
+                  help="Score the picked models as one averaged model (m1) instead "
+                       "of comparing them."),
+            Param("rate", "float", "Playback speed", arg="--rate", unit="x",
+                  default=1.0, min=0.1, max=4.0, step=0.25,
+                  help="A multiple of real time. Perception keeps up at 1-2x; "
+                       "the competition run is 35 minutes long."),
+            Param("threshold", "float", "Threshold", arg="--threshold", default=0.5,
+                  min=0, max=1, step=0.05,
+                  help="Starting threshold for detections and rock outlines. "
+                       "Change it live in Foxglove's Model settings panel."),
+            Param("open_foxglove", "bool", "Open Foxglove", arg="--open-foxglove",
+                  help="Open the Foxglove app connected to this replay once it "
+                       "is up."),
+            Param("tta", "bool", "Average rotations", arg="--tta",
+                  help="Also score the map rotated and mirrored, and average. "
+                       "Eight times the model work per scoring."),
+            Param("period", "float", "Score every", arg="--period", unit="s",
+                  default=1.0, min=0.2, max=30, advanced=True,
+                  help="Wall-clock seconds between model scorings. Also live "
+                       "in Foxglove's Model settings."),
+            Param("paused", "bool", "Start paused", arg="--paused", advanced=True,
+                  help="Load everything but hold playback; press Pause / resume "
+                       "in Foxglove to start."),
+            Param("robot", "enum", "Robot", arg="--robot", choices=["lance2", "lance1"],
+                  default="lance2", advanced=True,
+                  help="Which robot's perception settings and body to use. The "
+                       "competition run was Lance 2."),
+            Param("port", "int", "Foxglove port", arg="--port", default=8766,
+                  min=1024, max=65535, advanced=True,
+                  help="The dashboard itself is on 8765. Two replays at once "
+                       "need different ports."),
+            Param("ros_ws", "dir", "Lance ROS workspace", arg="--ros-ws", advanced=True,
+                  placeholder="~/Documents/lanceDataSim",
+                  help="The built workspace holding cardinal-perception and the "
+                       "lance launch files."),
+        ],
+        long_running=True,
+    ),
     # ---------------------------------------------------------------- triage
     Command(
         id="inspect", bin="rocklabel", sub="inspect", stage="triage", tier="tool",
@@ -849,6 +991,15 @@ COMMANDS: list[Command] = [
                   help="Throw away every point closer than this to the sensor. "
                        "Anything within it is the machine the sensor is bolted "
                        "to, because real ground is at least a mount height away."),
+            Param("handheld", "bool", "Carried by hand", arg="--handheld",
+                  help="Tick this for a recording made by walking around "
+                       "holding the sensor. The person holding it shows up as "
+                       "a tall smeared blob that follows the path. This also "
+                       "removes everything from the sensor back 1.6 m and "
+                       "0.8 m to either side, which is where they stand. On "
+                       "the 2026-11-14 volleyball recordings that was 17-40% "
+                       "of all points. Leave it off for the robot, where the "
+                       "ground behind the sensor is real."),
             Param("measure", "bool", "Just measure", arg="--measure",
                   help="Write nothing. Reports how far the robot's own structure "
                        "reaches and what radius to use. Run this first."),
@@ -862,6 +1013,168 @@ COMMANDS: list[Command] = [
                        "given as x0,x1,y0,y1,z0,z1 in meters. For a part that "
                        "sticks out past the radius, like a mast or a raised "
                        "blade. Separate several boxes with a semicolon."),
+            _config(),
+        ],
+        long_running=True,
+    ),
+    Command(
+        id="fixpath", bin="rocklabel", sub="fixpath", stage="triage", tier="tool",
+        icon="🧭",
+        title="Fix robot path",
+        tagline="Rebuild a jumpy onboard path from the IMU and track encoders.",
+        what="The Lance robot's own position estimate on the volleyball runs "
+             "jumps 10-40 cm at a time and slides sideways, which a tracked "
+             "robot cannot do, so every scan lands slightly in the wrong place "
+             "and small rocks smear into nothing. This writes a new recording "
+             "whose path takes quick turns from the IMU and quick moves from "
+             "the track encoders, and only lets the onboard estimate pull it "
+             "back slowly. Everything except the robot's pose is copied "
+             "through untouched.",
+        why="Mostly superseded by 'Re-solve robot path', which measured far "
+            "better on the Oct 3 volleyball runs. This one still pulls its "
+            "heading back to the robot's own every couple of seconds, and on "
+            "open sand that heading is the broken part: here it made the "
+            "ground layer thicker on runs 1, 2 and 4. Kept for comparison. "
+            "Needs the IMU and both track encoder topics in the recording.",
+        notes=[
+            "Order matters: Remove self-hits, then Fix robot path, then Keep "
+            "closest views - that last step places points using the path, so "
+            "it has to see the fixed one.",
+            "Height, roll and pitch stay as the robot recorded them: it really "
+            "does rock over the sand, and smoothing that made things worse.",
+            "Re-solving the path with 'Solve poses' made these runs worse; this "
+            "is the one that helped.",
+            "Track counters that reset mid-run are detected and skipped.",
+        ],
+        params=[
+            _recording(),
+            Param("out", "outpath", "Output file", arg="--out",
+                  placeholder="recordings/run.fixpath.mcap",
+                  help="The new .mcap to write. Never the same path as the input. "
+                       "Not needed for a dry run."),
+            Param("blend", "float", "Blend time", arg="--blend", unit="s",
+                  default=_FIXPATH_BLEND, min=0.25, max=30.0, step=0.25,
+                  help="How slowly the onboard estimate pulls the rebuilt path "
+                       "back. 2 s measured best; much longer lets encoder "
+                       "slip build up, much shorter brings the jumps back."),
+            Param("dry_run", "bool", "Dry run", arg="--dry-run",
+                  help="Write nothing, but report how much the path changes."),
+            Param("scale", "float", "Metres per encoder count", arg="--scale", unit="m",
+                  default=_FIXPATH_SCALE, min=0.0001, max=0.05, step=0.0005,
+                  advanced=True,
+                  help="Track travel per encoder count. Only roughly known; the "
+                       "slow correction absorbs the error."),
+            _config(),
+        ],
+        long_running=True,
+    ),
+    Command(
+        id="trackslam", bin="rocklabel", sub="trackslam", stage="triage", tier="tool",
+        icon="🛰",
+        title="Re-solve robot path",
+        tagline="Fit the scans together, guided by the IMU and tracks.",
+        what="On open sand the robot's own position estimate falls apart: on "
+             "the Oct 3 volleyball runs it claims 45% of its motion is "
+             "sideways, speeds up to 2 m/s and nearly 300 m of driving in a "
+             "three-minute run, so every rock smears. The arena does not have "
+             "this problem because its walls give the robot something to hold "
+             "on to. This re-solves the path by fitting each scan onto the "
+             "map built so far, using the IMU for which way the robot faces "
+             "and the track encoders for how far it moved - the two things "
+             "the sand cannot tell the scans. Only the robot's pose changes; "
+             "everything else is copied through.",
+        why="Reach for it on any robot recording from open ground where rocks "
+            "look smeared or doubled. Measured on Oct 3 volleyball runs 2, 4, "
+            "9 and 12, the thickest 10% of the ground layer out to 8 m went "
+            "from 34-51 cm to 4 cm, and the rocks came out as compact bumps; "
+            "run 1 tied. It takes about 40% of the recording's length to run. "
+            "Needs the IMU and both track encoder topics.",
+        notes=[
+            "Order matters: Remove self-hits, then Re-solve robot path, then "
+            "Keep closest views - that last step places points using the path.",
+            "Labels made on the old path do not line up with the new one; "
+            "label the re-solved recording.",
+            "Use this instead of 'Fix robot path', not as well as it.",
+            "The summary prints the ground-layer thickness before and after - "
+            "if it did not drop, keep the original.",
+        ],
+        params=[
+            _recording(),
+            Param("out", "outpath", "Output file", arg="--out",
+                  placeholder="recordings/run.trackslam.mcap",
+                  help="The new .mcap to write. Never the same path as the input. "
+                       "Not needed for a dry run."),
+            Param("dry_run", "bool", "Dry run", arg="--dry-run",
+                  help="Solve and print the before/after numbers, but write nothing."),
+            Param("stride", "int", "Use every Nth scan", arg="--stride",
+                  default=_TRACKSLAM_STRIDE, min=1, max=10, step=1, advanced=True,
+                  help="The robot scans about 20 times a second; 2 keeps 10 a "
+                       "second, which is plenty. 1 is slower and slightly sharper."),
+            Param("scale", "float", "Metres per encoder count", arg="--scale", unit="m",
+                  default=_FIXPATH_SCALE, min=0.0001, max=0.05, step=0.0005,
+                  advanced=True,
+                  help="Track travel per encoder count. Only roughly known; the "
+                       "scans correct what they can see."),
+            Param("lock_heading", "bool", "Hold heading to the IMU", arg="--lock-heading",
+                  help="Take which way the robot faces from the IMU alone and let "
+                       "the scans fix only position and tilt. Reach for it when a "
+                       "run shows the net, people or rocks in two places - that is "
+                       "the scans turning the robot the wrong way while there was "
+                       "little upright in view. On Oct 3 run 5 it cut the area "
+                       "taken by upright objects by 42%; on run 4 it made it 23% "
+                       "worse and on run 7 it tied, so it is off by default. Try "
+                       "it on a bad run and keep whichever looks sharper."),
+            _config(),
+        ],
+        long_running=True,
+    ),
+    Command(
+        id="nearview", bin="rocklabel", sub="nearview", stage="triage", tier="tool",
+        icon="🔭",
+        title="Keep closest views",
+        tagline="Remove the raised streaks that far-away returns smear across the arena.",
+        what="A LiDAR return gets less accurate the further it travels: far out the "
+             "beam skims the ground at a shallow angle, and a degree of robot tilt "
+             "lifts the point well off the floor. Fused over a run these pile up "
+             "into long raised streaks, while the same patch seen up close reads "
+             "flat. This writes a new recording that keeps, for each small patch "
+             "of ground, only the views taken from close to it.",
+        why="Reach for it after removing self-hits, when the arena is covered in "
+            "raised streaks that look like rocks but are not. On the Lance "
+            "volleyball runs it removes about 80% of the false raised points "
+            "while keeping 99% of the floor covered. The original file is never "
+            "modified.",
+        notes=[
+            "Everything closer than 'Always keep' stays. Further out, a point "
+            "stays only if the robot never saw its patch from much closer, so "
+            "the far edges it never drove to keep their only views.",
+            "A flat range cut does not work for this: cutting at 3 m on the "
+            "Lance runs blanks a third of the floor.",
+            "Real rocks seen up close keep their close-up returns, so nothing "
+            "you would label disappears.",
+            "Only points are removed. Every topic, message, timestamp and pose "
+            "is copied through. Handles ROS 2 bags only.",
+        ],
+        params=[
+            _recording(),
+            Param("out", "outpath", "Output file", arg="--out",
+                  placeholder="recordings/run.nearview.mcap",
+                  help="The new .mcap to write. Never the same path as the input. "
+                       "Not needed for a dry run."),
+            Param("always_keep", "float", "Always keep", arg="--always-keep", unit="m",
+                  default=_NEARVIEW_KEEP, min=0.0, max=20.0, step=0.5,
+                  help="Returns closer than this to the sensor are always kept. "
+                       "Lower it for a cleaner arena, raise it to keep more of the "
+                       "far edges."),
+            Param("slack", "float", "Slack", arg="--slack", unit="m",
+                  default=_NEARVIEW_SLACK, min=0.0, max=10.0, step=0.25,
+                  help="Further out, keep a return only if it is within this much "
+                       "of the closest the robot ever saw that patch from."),
+            Param("dry_run", "bool", "Dry run", arg="--dry-run",
+                  help="Write nothing, but report how many points would be removed."),
+            Param("cell", "float", "Patch size", arg="--cell", unit="m",
+                  default=_NEARVIEW_CELL, min=0.05, max=2.0, step=0.05, advanced=True,
+                  help="Size of one patch of ground the closest view is tracked for."),
             _config(),
         ],
         long_running=True,
@@ -996,26 +1309,52 @@ COMMANDS: list[Command] = [
         tier="core",
         icon="◆",
         title="Label",
-        tagline="Fuse every scan into one cloud and mark the rocks by hand.",
+        tagline="Fuse every scan into one cloud and mark the rocks and craters by hand.",
         what="Accumulates all scans into a single voxel-fused world-frame cloud "
-             "and opens the labeling app. Three shapes are available: spheres "
-             "(Shift+click), boxes (drag a footprint, then set the dimensions), "
-             "and lasso polygons (click an outline, then set base and top z). "
-             "Points inside the active shape light up cyan as you drag.",
+             "and opens the labeling app. Two buttons at the top of the panel "
+             "(or keys 1 and 2) say whether the next shape is a rock (drawn "
+             "red) or a crater (drawn blue). Shapes: spheres (Shift+click, "
+             "rocks only), boxes (drag a footprint, then set the dimensions), "
+             "and lasso outlines (click an outline; heights are set for you - "
+             "a rock from its base up, a crater from its rim down to just under "
+             "its floor). Points inside the active shape light up cyan.",
         why="The one manual step in the pipeline. Because everything is labeled "
             "once in the world frame and then projected into every frame, a few "
             "minutes here produces tens of thousands of training samples.",
         notes=[
             "Labels auto-save on every change to labels/<recording>.labels.json — "
             "there is no way to lose work by forgetting to save.",
-            "Can't see the rocks at all? Use the Relief controls in the Display "
-            "panel, not the z clip. Relief is how far each point stands above "
+            "Craters are saved in their own list in the label file, apart from "
+            "the rocks, so nothing that trains or grades the rock models can "
+            "ever pick one up as a rock. Drew one as the wrong kind? Select it "
+            "and press K (or 'Change kind') instead of redrawing it.",
+            "Next to Save are two tick-boxes: 'Every rock in this recording is "
+            "outlined' and 'Every crater in this recording is outlined'. Tick "
+            "one only when it is true. Training will use them to decide what a "
+            "recording may teach: if the craters were never outlined, they must "
+            "not teach a crater model that those hollows are flat ground. Files "
+            "made before this start as rocks ticked, craters unticked.",
+            "Finding craters: switch to Crater and the Find section's hide "
+            "slider measures depth below the ground around each point instead "
+            "of height above it. At 4-6 cm only the hollows are left on screen, "
+            "and G flies to each one that is not labelled yet. Lasso round the "
+            "rim to label it.",
+            "Can't see the rocks at all? Use the hide slider in the Find "
+            "section, not the z clip. Relief is how far each point stands above "
             "the ground directly beneath it, so it ignores whatever the floor "
             "is doing — sag, slope, ruts, footprints. Press C to colour by it, "
-            "then drag 'hide below' up to about 8-10 cm: the sand vanishes and "
+            "then drag the hide slider up to about 8-10 cm: the sand vanishes and "
             "only things standing proud of the ground are left on screen. That "
             "works on outdoor ground, where the z clip does not, because a "
             "single flat z plane cannot follow a floor that is not flat.",
+            "To hunt for rocks, drag 'Hide spots seen by fewer than N scans' "
+            "(Find section) to about 3 - stray returns land somewhere new "
+            "every scan, rocks come back in the same place - then press G to fly "
+            "to each blob that is left. Draw the arena first (A) so G skips "
+            "everything outside the court.",
+            "R turns the camera 15 degrees around whatever is in the middle of "
+            "the screen (Shift+R the other way). The green dot on a post is "
+            "where the robot started.",
             "On flat indoor floors the z clip is still the quickest thing: drag "
             "z-max down near floor level and the rocks pop out as everything "
             "above them disappears.",
@@ -1030,7 +1369,13 @@ COMMANDS: list[Command] = [
             "The panel shows the saved band live, and a 'Reset to full height' "
             "button clears the limit.",
             "Switch to reflectivity coloring to find retroreflective markers "
-            "instantly.",
+            "instantly. Its ramp sliders are under Display, Advanced.",
+            "Press T (or 'Top-down view' in the Camera section, closed by "
+            "default) to look "
+            "straight down at the middle of the screen before drawing a box or "
+            "lasso: footprints drawn at a slant come out skewed. Drags pan "
+            "instead of tilting, the wheel zooms, and T again returns to the "
+            "3D view you had.",
             "Cloud looks like a tilted ramp and the z-clip range spans tens of "
             "metres? The sensor's mount angle is baked into the recording. Set "
             "'Undo mount tilt' to ground, and give Generate the same setting.",
@@ -1077,6 +1422,30 @@ COMMANDS: list[Command] = [
                        "uncertainty. Leave blank to collect support without "
                        "destructive carving. Zero treats the replay poses as "
                        "exact and must be an explicit experiment choice."),
+            Param("robot_map", "bool", "Robot's map (lance-ws)", arg="--robot-map",
+                  help="Builds the cloud the way the robot's own mapper "
+                       "(cardinal-perception in lance-ws) does: one point per "
+                       "2 cm, and any point a later beam passes near is "
+                       "deleted, which is what clears stray returns. Two things "
+                       "differ from the robot so you can label on it: returns "
+                       "are taken out to 'Robot map range' below instead of "
+                       "the robot's 2.5 m, and nothing is forgotten for being "
+                       "far from the robot, so the whole drive is there. Rocks "
+                       "the mapper erased are still missing. Positions come "
+                       "from the recording, so on volleyball runs pick a "
+                       "trackslam file: the onboard path smears on open sand. "
+                       "'Drop voxels seen fewer than N times' does nothing "
+                       "here. Not with ray carving."),
+            Param("robot_map_range", "float", "Robot map range",
+                  arg="--robot-map-range", unit="m", min=0.5, max=30.0, step=0.5,
+                  default=8.0,
+                  help="Only used with 'Robot's map'. Returns further than this "
+                       "from the sensor never enter the map, and beams only "
+                       "delete points out to it. 8 m fills in the whole area "
+                       "around the path. The robot itself uses 2.5 m - set that "
+                       "to see only what it would have mapped. Longer takes "
+                       "longer to build and the far points are sparser and "
+                       "noisier."),
             Param("z_min", "float", "Initial z min", arg="--z-min", unit="m", step=0.1,
                   help="Starting lower clip plane in odom meters. The clip is "
                        "also the saved training height band, so this seeds that "
@@ -2039,7 +2408,11 @@ COMMANDS: list[Command] = [
         params=[
             Param("checkpoint", "path", "Checkpoint", arg="--checkpoint",
                   source="checkpoints", required=True,
-                  help="The model whose map is being graded."),
+                  help="The model whose map is being graded. A 'Geometric "
+                       "traversability' entry grades the robot's traversability "
+                       "cost (with or without memory) the same way; it replays "
+                       "the whole recording through the robot's carving map, so "
+                       "its first run takes about 15 minutes."),
             Param("recording", "path", "Recording", arg="--recording",
                   source="recordings", required=True,
                   help="The .mcap to replay, start to finish. Both formats are "
@@ -2331,6 +2704,101 @@ COMMANDS: list[Command] = [
                   min=1, advanced=True),
         ],
         long_running=True,
+    ),
+    Command(
+        id="train-geometric-model", bin="rocklabel-train", sub="geometric-model",
+        stage="deploy", icon="⛰",
+        title="Geometric model: make one",
+        tagline="Save the robot's height test, with or without memory, as a model "
+                "you can pick anywhere a checkpoint is picked.",
+        what="Writes training/experiments/geometric/NAME/best.pt. It holds no "
+             "network, just the settings of the robot's traversability test and "
+             "of a memory on top. The test gives every 10 cm cell the robot's "
+             "own cost: obstacle where the ground rises 15 cm within 30 cm, a "
+             "buffer within 35 cm of one, and a slope-and-roughness cost "
+             "elsewhere. The memory averages each cell's recent looks, "
+             "forgetting with a half-life. Pick the file in Live view (either "
+             "comparison window) or Map evaluation and it runs like any model.",
+        why="To see whether geometry plus memory is good enough, side by side "
+            "with a network on the same replayed run. On the KSC 2026 recording "
+            "the robot's own output, averaged over time, found the rocks about as "
+            "well as the map network; any single update did not.",
+        notes=[
+            "Four are already made: 'robot' (the port, no memory - the robot "
+            "as it runs today), 'robot-memory' (the port, 60 s memory), and "
+            "'robot-recorded' / 'robot-recorded-memory' (what the robot "
+            "actually published, without and with the same memory).",
+            "Its output is the robot's cost squeezed into 0 to 1, not a network "
+            "confidence: drivable ground 0 to 0.5 (higher = steeper or rougher), "
+            "the buffer round an obstacle 0.5 to 0.85, obstacle 1. Above 0.85 "
+            "only the robot's own obstacles pass. In a live comparison one "
+            "threshold slider drives both windows.",
+            "The map it reads is the robot's: one point per 2 cm, added within "
+            "2.5 m of the sensor, deleted when a later beam passes through it. "
+            "Settings are the ones the robot printed at KSC 2026.",
+        ],
+        params=[
+            Param("name", "text", "Name", arg="--name", required=True,
+                  placeholder="robot-memory-30s",
+                  help="Folder under training/experiments/geometric/. An existing "
+                       "one is replaced - it is only settings."),
+            Param("source", "enum", "Looks come from", arg="--source",
+                  choices=list(_GEO_SOURCES), default=_GEO.source,
+                  help="'computed' runs the robot's height test, ported, on the "
+                       "replayed scans - works on any recording. 'recorded' "
+                       "computes nothing: it plays back what the robot itself "
+                       "published on its traversability topic while the "
+                       "recording was made, in step with the replay. Only "
+                       "recordings whose full robot bag sits beside them have it "
+                       "(the KSC 2026 arena run does)."),
+            Param("memory_half_life", "float", "Memory half-life", arg="--memory-half-life",
+                  unit="s", min=0, step=5, default=_GEO.memory_half_life_s,
+                  help="How long until a look counts half as much as a new one. "
+                       "0 turns memory off: each cell is just its newest look, "
+                       "which is what the robot does today. Longer smooths out "
+                       "noise but is slower to notice ground the robot has dug."),
+            Param("threshold", "float", "Threshold", arg="--threshold", min=0, max=1,
+                  step=0.05, default=_GEO.threshold,
+                  help="Output that counts as an obstacle. Above 0.85 only the "
+                       "robot's own obstacles pass (0.9 is the default); 0.5 "
+                       "also takes the buffer round them. With memory it is the "
+                       "average over recent looks, so 0.9 means most recent "
+                       "looks called the cell an obstacle."),
+            Param("prior_clear_looks", "float", "Starting clear looks",
+                  arg="--prior-clear-looks", min=0, step=0.5,
+                  default=_GEO.prior_clear_looks, advanced=True,
+                  help="Imaginary fully clear looks every cell starts with, so a single "
+                       "stray look never makes a cell certain. Higher needs more "
+                       "agreement before a cell is called."),
+            Param("min_rise", "float", "Rise that blocks", arg="--min-rise", unit="m",
+                  min=0.02, max=1, step=0.01, default=_GEO.min_grad_diff_m, advanced=True,
+                  help="Height rise within the search radius that makes an "
+                       "obstacle. The robot uses 0.15."),
+            Param("search_radius", "float", "Search radius", arg="--search-radius",
+                  unit="m", min=0.1, max=1, step=0.05,
+                  default=_GEO.grad_search_radius_m, advanced=True,
+                  help="Distance the rise is measured over. The robot uses 0.30."),
+            Param("min_cell_points", "int", "Points per cell", arg="--min-cell-points",
+                  min=1, max=50, default=_GEO.min_cell_points, advanced=True,
+                  help="Map points a 10 cm cell needs to count as seen."),
+            Param("chunk_range", "float", "Chunk half-width", arg="--chunk-range",
+                  unit="m", min=1, max=10, step=0.5, default=_GEO.chunk_range_m,
+                  advanced=True,
+                  help="Each update covers a square this far either side of the "
+                       "robot. The robot ran 4 m at KSC 2026."),
+            Param("map_range", "float", "Map range", arg="--map-range", unit="m",
+                  min=0.5, max=10, step=0.5, default=_GEO.map_range_m, advanced=True,
+                  help="Returns further than this from the sensor never enter "
+                       "the map, and beams only delete points out to it. The "
+                       "robot used 2.5 m at KSC 2026; longer fills the chunk "
+                       "sooner but with sparser, noisier far returns."),
+            Param("map_voxel", "float", "Map voxel", arg="--map-voxel", unit="m",
+                  min=0.005, max=0.1, step=0.005, default=_GEO.map_voxel_m, advanced=True,
+                  help="The map holds one point per voxel of this size, like the "
+                       "robot's 2 cm map."),
+            Param("root", "dir", "Experiments folder", arg="--root",
+                  default=EXPERIMENTS_ROOT, advanced=True),
+        ],
     ),
     Command(
         id="train-mapnet-eval", bin="rocklabel-train", sub="mapnet-eval", stage="deploy",

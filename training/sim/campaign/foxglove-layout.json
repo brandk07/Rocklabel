@@ -1,0 +1,38 @@
+{
+ "configById": {
+  "3D!simlidar": {
+   "cameraState": {
+    "perspective": true, "distance": 11, "phi": 50, "thetaOffset": 20,
+    "targetOffset": [3.4, 2.5, 0], "target": [0, 0, 0],
+    "targetOrientation": [0, 0, 0, 1], "fovy": 45, "near": 0.1, "far": 500
+   },
+   "followMode": "follow-none",
+   "followTf": "gz_map",
+   "scene": {"transforms": {"labelSize": 0.08, "axisScale": 0.6}},
+   "transforms": {},
+   "topics": {
+    "/sim/lidar_map": {
+     "visible": true, "colorField": "z", "colorMode": "colormap", "colorMap": "turbo",
+     "minValue": -0.2, "maxValue": 0.35, "pointSize": 4, "pointShape": "square"
+    },
+    "/gz_lidar_points": {
+     "visible": true, "colorField": "z", "colorMode": "flat", "flatColor": "#ffffffff",
+     "pointSize": 3, "pointShape": "square", "decayTime": 0
+    }
+   },
+   "layers": {
+    "grid1": {
+     "visible": true, "frameLocked": true, "label": "Grid", "instanceId": "grid1",
+     "layerId": "foxglove.Grid", "size": 10, "divisions": 10, "lineWidth": 1,
+     "color": "#248eff55", "position": [3.44, 2.5, 0], "rotation": [0, 0, 0]
+    }
+   },
+   "publish": {},
+   "imageMode": {}
+  }
+ },
+ "globalVariables": {},
+ "userNodes": {},
+ "playbackConfig": {"speed": 1},
+ "layout": "3D!simlidar"
+}

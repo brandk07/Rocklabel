@@ -97,7 +97,8 @@ def _visibility_host(pts, relief, relief_min=0.0, z_min=-99.0, z_max=99.0):
     from types import SimpleNamespace
 
     return SimpleNamespace(xyz=pts, relief=relief, relief_min=relief_min,
-                           z_min=z_min, z_max=z_max)
+                           z_min=z_min, z_max=z_max, min_hits=1,
+                           counts=np.ones(len(pts), np.int64))
 
 
 def test_labeler_visible_mask_applies_the_relief_clip():

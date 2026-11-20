@@ -601,6 +601,15 @@ def build_parser() -> argparse.ArgumentParser:
     from .mapnet.stitch import add_arguments as _mn_stitch_args
     _mn_stitch_args(p)
 
+    # The robot's height test, saved as a pickable "model" (nothing is trained).
+    p = sub.add_parser(
+        "geometric-model",
+        help="write a geometric traversability model file (the robot's height "
+             "test, optionally with memory) that live comparison and mapeval "
+             "can run like a network")
+    from .geometric_model import add_arguments as _geo_args
+    _geo_args(p)
+
     p = sub.add_parser("report", help="regenerate figures/tables from existing runs")
     p.add_argument("--models", nargs="+", default=["pointnet", "pointnet2"],
                    choices=sorted(MODELS), metavar="MODEL",
@@ -792,6 +801,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run(args)
     if args.command == "mapnet-stitch":
         from .mapnet.stitch import run as _run
+        return _run(args)
+
+    if args.command == "geometric-model":
+        from .geometric_model import run as _run
         return _run(args)
 
     if args.command == "mapeval":

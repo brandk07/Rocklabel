@@ -1,0 +1,7 @@
+# Round 7: rougher crowded mining runs (5 cm bump cap, busier ground) against the matched 12 ordinary crowded mining runs.
+r7-rougher12       | --train SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r7-crowd12         | --train SIM:mine-crowd:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r7-rougher12-s43   | --train SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r7-crowd12-s43     | --train SIM:mine-crowd:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r7-crowd20+rougher12     | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r7-crowd20+rougher12-s43 | --train SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

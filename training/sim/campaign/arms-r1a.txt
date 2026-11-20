@@ -1,0 +1,5 @@
+# Round 1a: how much drive-only data (rough ground, v2 fusing).
+r1-drive24-v2   | --train SIM:drive-rough:24@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-drive12-v2   | --train SIM:drive-rough:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-drive6-v2    | --train SIM:drive-rough:6@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r1-drive24-v3   | --train SIM:drive-rough:24@v3 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright

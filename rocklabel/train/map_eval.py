@@ -269,6 +269,10 @@ def build_scores(geometry_dir: str, checkpoint: str, out_dir: str,
     from .visual_audit import _load_checkpoint
 
     geometry = json.load(open(os.path.join(geometry_dir, "settings.json")))
+    from ..geometry.traversability import is_geometric, load_checkpoint_dict
+    ck = load_checkpoint_dict(checkpoint)
+    if is_geometric(ck):
+        return _build_geometric_scores(geometry, geometry_dir, checkpoint, ck, out_dir)
     published, out_dir = out_dir, out_dir + ".partial"
     shutil.rmtree(out_dir, ignore_errors=True)
     os.makedirs(out_dir, exist_ok=True)
@@ -375,6 +379,112 @@ def build_scores(geometry_dir: str, checkpoint: str, out_dir: str,
     return meta
 
 
+def _build_geometric_scores(geometry: dict, geometry_dir: str, checkpoint: str,
+                            ck: dict, out_dir: str) -> dict:
+    """Score a geometric model file (rocklabel/geometry/traversability.py).
+
+    The cache holds every ``stride``-th window, but the geometric test reads a
+    map built from *every* return, as the robot's does. So the recording is
+    replayed under the cache's own levelling and window, every scan goes into
+    the robot's carving map whole, from its own sensor position (the robot's
+    map is not cropped to the floor band - a beam over a rock still deletes
+    what it passes through), and the test runs at each cached frame's moment
+    from that frame's position. Each frame's scores are the cells that update
+    looked at, with the value their memory holds after it - which is what the
+    robot's planner would read.
+    """
+    import shutil
+
+    from ..config import load_config
+    from ..geometry.leveling import pin_level_to_labels
+    from ..geometry.leveling import mount_rotation
+    from ..geometry.traversability import (GeometricModel, RecordedModel, RecordedOutput,
+                                           find_recorded_bag, settings_from_checkpoint)
+    from ..labels import load_labels
+    from ..recording.pipeline import ScanStream
+
+    published, out_dir = out_dir, out_dir + ".partial"
+    shutil.rmtree(out_dir, ignore_errors=True)
+    os.makedirs(out_dir, exist_ok=True)
+    s = settings_from_checkpoint(ck)
+    labels = load_labels(geometry["labels"])
+    recorded_bag = None
+    if s.source == "recorded":
+        # The robot's own output, levelled into the frame the labels use.
+        recorded_bag = find_recorded_bag(geometry["recording"], s.recorded_topic)
+        if recorded_bag is None:
+            raise SystemExit(
+                f"no {s.recorded_topic} for {os.path.basename(geometry['recording'])}: "
+                "the robot did not record it, or its full bag is not beside the "
+                "recording")
+        level = labels.level or {}
+        rot = mount_rotation(level.get("roll_deg", 0.0), level.get("pitch_deg", 0.0))
+        model = RecordedModel(s, RecordedOutput(recorded_bag, s.recorded_topic, rot))
+        print(f"robot's recorded traversability from {recorded_bag}", flush=True)
+    else:
+        model = GeometricModel(s)
+    frames = sorted(f for f in os.listdir(geometry_dir) if f.startswith("frame-"))
+    wanted = []
+    for name in frames:
+        with np.load(os.path.join(geometry_dir, name)) as z:
+            wanted.append(int(z["index"]))
+    cfg = pin_level_to_labels(load_config(None), labels.level)
+    stream = ScanStream(geometry["recording"], cfg, stride=1, progress=False)
+    t0 = time.monotonic()
+    timing, obstacles, map_points = [], [], []
+    pos = 0
+    for members in _windows(stream, float(geometry["window_s"])):
+        if pos >= len(wanted):
+            break
+        last = members[-1]
+        base = last.T_odom_base[:3, 3].astype(np.float64)
+        if recorded_bag is None:
+            for m in members:
+                model.add(m.xyz_odom, m.T_odom_lidar[:3, 3], m.T_odom_base[:3, 3])
+        if int(last.index) != wanted[pos]:
+            continue
+        t_frame = time.perf_counter()
+        rows, _ = model.score(base, float(last.time_s))
+        timing.append(time.perf_counter() - t_frame)
+        obstacles.append(model.last.obstacles)
+        map_points.append(model.last.map_points)
+        np.savez_compressed(os.path.join(out_dir, frames[pos]),
+                            positions=model.memory.positions(rows).astype(np.float32),
+                            probabilities=model.memory.probabilities(rows).astype(np.float32))
+        pos += 1
+        if pos % 200 == 0:
+            print(f"  scored {pos}/{len(frames)} ({time.monotonic() - t0:.0f}s)", flush=True)
+    if pos != len(wanted):
+        raise RuntimeError(f"geometric replay matched {pos} of {len(wanted)} cached "
+                           "frames - the recording changed since the geometry was cached")
+
+    def pct(v):
+        v = np.asarray(v, float)
+        return ({"p50_ms": float(np.percentile(v, 50) * 1e3),
+                 "p95_ms": float(np.percentile(v, 95) * 1e3),
+                 "mean_ms": float(v.mean() * 1e3)} if len(v) else None)
+
+    meta = {"checkpoint": os.path.abspath(checkpoint),
+            "checkpoint_sha256": _sha256(checkpoint),
+            "model": ck["config"]["model"], "task": "geometric",
+            "threshold": float(ck.get("threshold", s.threshold)),
+            "generator": ck["generator"], "geometric_settings": asdict(s),
+            "recorded_bag": recorded_bag, "cells_2d": True,
+            "frames": len(frames), "device": "cpu",
+            "geometry_identity": geometry_identity(geometry),
+            "wall_seconds": round(time.monotonic() - t0, 1),
+            "latency": {"total_s": pct(timing)},
+            "obstacle_cells_per_update": {"p50": float(np.median(obstacles)),
+                                          "p95": float(np.percentile(obstacles, 95))},
+            "map_points_per_update": {"p50": float(np.median(map_points)),
+                                      "p95": float(np.percentile(map_points, 95))}}
+    _atomic_json(os.path.join(out_dir, "meta.json"), meta)
+    shutil.rmtree(published, ignore_errors=True)
+    os.replace(out_dir, published)
+    print(f"scores: {len(frames)} windows in {meta['wall_seconds']:.0f}s", flush=True)
+    return meta
+
+
 def _history_supports(geometry: dict, geometry_dir: str, frames: list[str], hist):
     """Yield one history Support per cached frame, in order, by causal replay.
 
@@ -443,9 +553,13 @@ class _Map:
     """
 
     def __init__(self, name: str, voxel: float, threshold: float,
-                 evidence: EvidenceSettings | None):
+                 evidence: EvidenceSettings | None, cells_2d: bool = False):
         self.name = name
         self.voxel = float(voxel)
+        #: Key on x, y only: a model that outputs ground cells (the geometric
+        #: ones) moves a cell's height as the cell changes, and a 3D key would
+        #: leave the old height's value behind as a second, stale entry.
+        self.cells_2d = bool(cells_2d)
         self.threshold = float(threshold)
         self.map: dict[tuple[int, int, int], tuple[np.ndarray, float]] = {}
         self.ev = EvidenceMap(voxel, evidence) if evidence else None
@@ -459,7 +573,8 @@ class _Map:
 
     def update(self, positions, probabilities, origins, xyz, time_s: float,
                stamps=None) -> None:
-        keys = np.floor(positions / self.voxel).astype(np.int64)
+        keyed = positions[:, :2] if self.cells_2d else positions
+        keys = np.floor(keyed / self.voxel).astype(np.int64)
         for key, pos, prob in zip(map(tuple, keys), positions, probabilities):
             self.map[key] = (np.asarray(pos, float), float(prob))
         if self.ev is not None:
@@ -522,9 +637,10 @@ def evaluate(geometry_dir: str, scores_dir: str, out_dir: str,
     voxel = float(meta["generator"]["centers_voxel_m"])
     thr = float(threshold if threshold is not None else meta["threshold"])
 
-    maps = [_Map("control", voxel, thr, None)]
+    cells_2d = bool(meta.get("cells_2d"))
+    maps = [_Map("control", voxel, thr, None, cells_2d)]
     if evidence is not None:
-        maps.append(_Map("cleaned", voxel, thr, evidence))
+        maps.append(_Map("cleaned", voxel, thr, evidence, cells_2d))
 
     visible: dict[int, set] = {r.id: set() for r in labels.rocks}
     #: When a real return first landed on any of a rock's ground cells. The

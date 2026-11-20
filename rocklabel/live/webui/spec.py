@@ -217,6 +217,15 @@ SECTIONS: list[Section] = [
             Control("view.reset_camera", "action", "Reset view",
                     "Return the camera to the default overview angle.",
                     requires="viewer"),
+            Control("view.screenshot", "action", "Save screenshot",
+                    "Save the 3D view of each open window as a PNG in "
+                    "~/Pictures/rocklabel (the comparison window gets "
+                    "'-compare' on the end).",
+                    requires="viewer"),
+            Control("view.look_at", "action", "Point camera",
+                    "Aim the camera: give 'center' and 'eye' as x, y, z in "
+                    "metres. Used by scripts; both windows follow.",
+                    requires="viewer"),
             Control("view.reset_surface", "action", "Reset surface", key="R",
                     help="Throw away the fused height map and start rebuilding "
                          "it from the incoming scans.",
@@ -330,6 +339,14 @@ SECTIONS: list[Section] = [
             Control("model.enabled", "bool", "Score live cloud",
                     help="Run the classifier on the freshest scan every update "
                          "interval. Turn it off to free the GPU."),
+            Control("model.input", "enum", "Score from",
+                    help="Robot map scores the cloud the viewer shows when it is "
+                         "the robot's map: phantom returns and moved soil the "
+                         "beams have carved away never reach the model. Latest "
+                         "scans scores the freshest raw scans instead - what the "
+                         "networks were trained on. Applies to both comparison "
+                         "windows.",
+                    choices=[Choice("map", "Robot map"), Choice("scans", "Latest scans")]),
             Control("model.persist", "bool", "Remember predictions (map)",
                     help="Merge each pass into a persistent per-voxel prediction "
                          "map so coverage builds up as you sweep the room. Off "

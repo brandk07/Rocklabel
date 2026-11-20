@@ -892,6 +892,14 @@ def build_model_from_config(config: dict) -> nn.Module:
     coordinate references can change predictions without changing weight shapes.
     Missing keys retain build_model's historical checkpoint defaults.
     """
+    if str(config.get("model", "")).startswith("geometric"):
+        # A geometric model file (rocklabel/geometry/traversability.py) has no
+        # network to build. Said plainly, because a picker that lists it will
+        # sooner or later hand one to a command that only runs networks.
+        raise ValueError(
+            "this is a geometric traversability model, not a network: run it "
+            "with 'rocklabel live --model' (either comparison window) or "
+            "'rocklabel-train mapeval'")
     keys = ("tnet", "dropout", "features", "seg_npoints", "seg_radii",
             "seg_height_ref", "seg_coord_ref", "bev_cell", "bev_grid",
             "bev_width", "bev_depth", "bev_channels", "bev_density_norm")

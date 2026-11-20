@@ -1,0 +1,1 @@
+r0-pilot-v3   | --train SIM:pilot:14@v3 --epochs 10 --samples 2000 --drop-channels bright_mean bright_max has_bright

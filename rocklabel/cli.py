@@ -1,5 +1,5 @@
 """Console entry point: rocklabel {inspect, slam, label, driftcheck, generate,
-trim, selfhits, preview, record, live, dash}.
+trim, selfhits, nearview, fixpath, trackslam, preview, record, live, dash}.
 
 Recording paths are positional (``rocklabel label run.mcap``); the old
 ``--mcap``/``--out`` flag spellings still work.
@@ -16,7 +16,11 @@ import sys
 from . import __version__
 from .config import ConfigError, apply_overrides, load_config
 from .profiles import DEFAULT_PROFILE, PROFILES, ProfileError, apply_profile
+from .recording.fixpath import DEFAULT_BLEND_S, DEFAULT_SCALE_M
+from .recording.nearview import (DEFAULT_ALWAYS_KEEP_M, DEFAULT_CELL_M,
+                                 DEFAULT_SLACK_M)
 from .recording.selfhits import DEFAULT_RADIUS as DEFAULT_SELFHIT_RADIUS
+from .recording.trackslam import DEFAULT_STRIDE as DEFAULT_TRACKSLAM_STRIDE
 
 
 def _add_config_arg(p: argparse.ArgumentParser) -> None:
@@ -117,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_slam_args(p)
 
-    p = sub.add_parser("label", help="interactively label rocks on the fused world-frame cloud")
+    p = sub.add_parser("label", help="interactively label rocks and craters on the fused world-frame cloud")
     _add_mcap_arg(p)
     _add_config_arg(p)
     p.add_argument("--labels", help="label JSON to resume editing (default: <mcap>.labels.json)")
@@ -146,6 +150,16 @@ def build_parser() -> argparse.ArgumentParser:
              "destructive carving; pass 0 only to explicitly treat replay "
              "poses as exact",
     )
+    p.add_argument("--robot-map", action="store_true",
+                   help="build the cloud the way the robot's own mapper "
+                        "(cardinal-perception in lance-ws) does: 2 cm points, "
+                        "any point a later beam passes near deleted. Returns are "
+                        "taken out to --robot-map-range and the whole drive is "
+                        "kept. Cannot be combined with --carve")
+    p.add_argument("--robot-map-range", type=float, default=8.0, metavar="M",
+                   help="with --robot-map: returns further than this from the "
+                        "sensor never enter the map, and beams only delete "
+                        "points out to it (default: 8; the robot itself uses 2.5)")
     p.add_argument("--z-min", type=float, help="initial lower z clip (meters)")
     p.add_argument("--z-max", type=float, help="initial upper z clip (meters)")
     p.add_argument("--dump-accumulated", metavar="CLOUD.PLY",
@@ -219,11 +233,74 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also drop points inside this box in sensor coordinates "
                         "(meters, repeatable). For a part that reaches past the "
                         "radius, e.g. a mast or a raised blade")
+    p.add_argument("--handheld", action="store_true",
+                   help="the sensor was carried by hand: also drop the person "
+                        "holding it, i.e. everything from the sensor back 1.6 m "
+                        "and 0.8 m to either side")
     p.add_argument("--measure", action="store_true",
                    help="do not write anything: report how far the robot's own "
                         "structure reaches and what --radius to use")
     p.add_argument("--dry-run", action="store_true",
                    help="report how much would be removed without writing a file")
+
+    p = sub.add_parser(
+        "nearview",
+        help="write a copy of a recording keeping only each patch of ground's "
+             "closest views - removes the raised streaks far-away returns leave",
+    )
+    _add_mcap_arg(p)
+    p.add_argument("--out", help="output .mcap to write (required unless --dry-run)")
+    _add_config_arg(p)
+    p.add_argument("--always-keep", type=float, default=DEFAULT_ALWAYS_KEEP_M,
+                   metavar="M",
+                   help="returns closer than this to the sensor are always kept "
+                        f"(default: {DEFAULT_ALWAYS_KEEP_M})")
+    p.add_argument("--slack", type=float, default=DEFAULT_SLACK_M, metavar="M",
+                   help="further out, keep a return only if it is within this "
+                        "much of the closest the robot ever saw that patch from "
+                        f"(default: {DEFAULT_SLACK_M})")
+    p.add_argument("--cell", type=float, default=DEFAULT_CELL_M, metavar="M",
+                   help=f"size of a ground patch, in meters (default: {DEFAULT_CELL_M})")
+    p.add_argument("--dry-run", action="store_true",
+                   help="report how much would be removed without writing a file")
+
+    p = sub.add_parser(
+        "fixpath",
+        help="write a copy of a robot recording with its jumpy onboard path "
+             "rebuilt from the IMU and track encoders, so small rocks stop smearing",
+    )
+    _add_mcap_arg(p)
+    p.add_argument("--out", help="output .mcap to write (required unless --dry-run)")
+    _add_config_arg(p)
+    p.add_argument("--scale", type=float, default=DEFAULT_SCALE_M, metavar="M",
+                   help="metres of travel per track encoder count "
+                        f"(default: {DEFAULT_SCALE_M})")
+    p.add_argument("--blend", type=float, default=DEFAULT_BLEND_S, metavar="S",
+                   help="seconds over which the onboard estimate pulls the "
+                        f"rebuilt path back (default: {DEFAULT_BLEND_S})")
+    p.add_argument("--dry-run", action="store_true",
+                   help="report what would change without writing a file")
+
+    p = sub.add_parser(
+        "trackslam",
+        help="write a copy of a robot recording with its path re-solved by "
+             "fitting the scans together, guided by the IMU and track encoders "
+             "- for open ground where the robot's own odometry falls apart",
+    )
+    _add_mcap_arg(p)
+    p.add_argument("--out", help="output .mcap to write (required unless --dry-run)")
+    _add_config_arg(p)
+    p.add_argument("--scale", type=float, default=DEFAULT_SCALE_M, metavar="M",
+                   help="metres of travel per track encoder count "
+                        f"(default: {DEFAULT_SCALE_M})")
+    p.add_argument("--stride", type=int, default=DEFAULT_TRACKSLAM_STRIDE, metavar="N",
+                   help="use every Nth scan for the solve "
+                        f"(default: {DEFAULT_TRACKSLAM_STRIDE})")
+    p.add_argument("--lock-heading", action="store_true",
+                   help="take which way the robot faces from the IMU alone; the "
+                        "scans only correct position and tilt")
+    p.add_argument("--dry-run", action="store_true",
+                   help="solve and report without writing a file")
 
     from .live.run import add_live_args
 
@@ -262,6 +339,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", dest="as_json", default=None, metavar="PATH",
                    help="also write the full per-rock numbers to this file")
 
+    from .lancereplay.cli import add_lance_replay_args
+
+    p = sub.add_parser(
+        "lance-replay",
+        help="replay a robot recording through cardinal-perception (Lance's own "
+             "localisation and mapping) with a map model scoring the map it "
+             "builds; watch in Foxglove",
+    )
+    add_lance_replay_args(p)
+
     p = sub.add_parser(
         "dash",
         help="open the web dashboard: run every command from a browser, with "
@@ -297,6 +384,12 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             print("\n[rocklabel] dashboard stopped.")
         return 0
+
+    if args.command == "lance-replay":
+        # Before load_config: the replay is run by Lance's own ROS stack and
+        # reads none of the offline settings.
+        from .lancereplay.cli import run as run_lance_replay
+        return run_lance_replay(args)
 
     if args.command == "slam":
         # Before load_config: the solver works on a recording's own frames and
@@ -336,7 +429,9 @@ def main(argv: list[str] | None = None) -> int:
                       min_hits=args.min_hits, carve=args.carve,
                       carve_assumed_pose_uncertainty=(
                           args.carve_assumed_pose_uncertainty
-                      ))
+                      ),
+                      robot_map=args.robot_map,
+                      robot_map_range=args.robot_map_range)
         elif args.command == "driftcheck":
             cfg = _apply_level_args(cfg, args)
             from .gui.driftcheck import run_driftcheck
@@ -371,9 +466,35 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 if not args.out and not args.dry_run:
                     parser.error("selfhits needs --out (or --dry-run/--measure)")
+                boxes = [_parse_box(b, parser) for b in args.box]
+                if args.handheld:
+                    from .recording.selfhits import HANDHELD_BOX
+                    boxes.append(HANDHELD_BOX)
                 run_selfhits(mcap, args.out or "", cfg, radius=args.radius,
-                             boxes=[_parse_box(b, parser) for b in args.box],
+                             boxes=boxes,
                              dry_run=args.dry_run)
+        elif args.command == "nearview":
+            from .recording.nearview import run_nearview
+            mcap = _resolve_mcap(args, parser)
+            if not args.out and not args.dry_run:
+                parser.error("nearview needs --out (or --dry-run)")
+            run_nearview(mcap, args.out or "", cfg, always_keep_m=args.always_keep,
+                         slack_m=args.slack, cell_m=args.cell, dry_run=args.dry_run)
+        elif args.command == "fixpath":
+            from .recording.fixpath import run_fixpath
+            mcap = _resolve_mcap(args, parser)
+            if not args.out and not args.dry_run:
+                parser.error("fixpath needs --out (or --dry-run)")
+            run_fixpath(mcap, args.out or "", cfg, scale_m=args.scale,
+                        blend_s=args.blend, dry_run=args.dry_run)
+        elif args.command == "trackslam":
+            from .recording.trackslam import run_trackslam
+            mcap = _resolve_mcap(args, parser)
+            if not args.out and not args.dry_run:
+                parser.error("trackslam needs --out (or --dry-run)")
+            run_trackslam(mcap, args.out or "", cfg, scale_m=args.scale,
+                          stride=args.stride, lock_heading=args.lock_heading,
+                          dry_run=args.dry_run)
         elif args.command in ("record", "live"):
             from .live.run import run_live
             run_live(args, record_cmd=(args.command == "record"))

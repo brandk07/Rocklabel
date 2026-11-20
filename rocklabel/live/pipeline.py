@@ -21,6 +21,9 @@ from rocklabel.live.filters import crop_mask, floating_filter_mask
 from rocklabel.live.leveling import GroundLeveler, tilt_deg
 from rocklabel.live.motion import OrientationTracker, matrix_to_quat, quat_to_matrix
 from rocklabel.live.slam import SlamTracker
+
+#: What the accumulated cloud can be (``DisplayConfig.map_mode``).
+MAP_MODES = ("robot", "frames", "carve")
 from rocklabel.live.sources.base import PointSource
 from rocklabel.live.surfaces.base import SurfaceBuilder
 
@@ -258,8 +261,16 @@ class IngestEngine:
         #: With carving on, the frame window is replaced by a map that deletes
         #: points after repeated free-space evidence (experimental; see
         #: rocklabel/live/carving.py).
-        self._carving = bool(getattr(d, "carve", False))
-        if self._carving:
+        self._map_mode = str(getattr(d, "map_mode", "robot"))
+        if bool(getattr(d, "carve", False)):
+            self._map_mode = "carve"
+        if self._map_mode not in MAP_MODES:
+            raise ValueError(f"map mode must be one of {MAP_MODES}, not {self._map_mode!r}")
+        self._carving = self._map_mode == "carve"
+        if self._map_mode == "robot":
+            from .robot_map import RobotMapAccum
+            self.accum = RobotMapAccum(d.accum_buffer_size)
+        elif self._carving:
             from .carving import CarvingAccum
             self.accum = CarvingAccum(d.accum_buffer_size,
                                       voxel=float(getattr(d, "carve_voxel", 0.05)),
@@ -482,6 +493,16 @@ class IngestEngine:
     @property
     def carving(self) -> bool:
         return self._carving
+
+    @property
+    def map_mode(self) -> str:
+        return self._map_mode
+
+    def map_snapshot(self) -> tuple[np.ndarray, np.ndarray, int] | None:
+        """``(points, reflectivity, version)`` of the robot's map, or None when
+        the accumulated cloud is not the robot's map."""
+        snap = getattr(self.accum, "map_snapshot", None)
+        return snap() if callable(snap) else None
 
     def carving_backlog(self) -> tuple[int, int, int, float] | None:
         stats = getattr(self.accum, "backlog_stats", None)
@@ -793,7 +814,7 @@ class IngestEngine:
                 # Pause may have arrived while this batch was transformed.
                 # In that case the UI's sync barrier owns the next submission.
                 if not self._paused.is_set():
-                    if self._carving:
+                    if self._map_mode in ("carve", "robot"):
                         # Every return is evidence. Rendering is reduced by the
                         # voxel map/cap downstream; display stride must not
                         # change carving.

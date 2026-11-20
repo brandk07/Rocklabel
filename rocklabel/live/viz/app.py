@@ -1448,6 +1448,24 @@ class VizApp(PivotCamera):
         eye = center + np.array([0.0, -0.6 * sy, 0.9 * max(sx, sy)])
         self._widget.look_at(center, eye, [0.0, 0.0, 1.0])
 
+    def look_at(self, center, eye) -> None:
+        """Point the camera at ``center`` from ``eye`` (both windows)."""
+        assert self._widget is not None
+        self._mirror("look_at", center, eye)
+        self._widget.look_at(np.asarray(center, np.float32), np.asarray(eye, np.float32),
+                             [0.0, 0.0, 1.0])
+
+    def save_screenshot(self, path: str) -> None:
+        """Write what this window's 3D view shows to a PNG (GUI thread).
+
+        The image arrives a frame later, once the renderer has drawn it."""
+        assert self._widget is not None
+
+        def done(image) -> None:
+            o3d.io.write_image(path, image)
+            print(f"[rocklabel] screenshot saved: {path}", flush=True)
+        self._widget.scene.scene.render_to_image(done)
+
     # ------------------------------------------------------------------ #
     # Display-rate tick -> posts a scene update to the main thread
     # ------------------------------------------------------------------ #

@@ -1,0 +1,8 @@
+# Round X6 (queued 16 Nov, runs after X4): how to use the real run best. All train on run 2 and are blind on run 1;
+# compare with x3-r2-s42/43/44 (30% real crops) on run 1's finished map (last columns of live_summary.py).
+x6-r2-w15-s42 | SIM_LABELS=fixed GPU_DATA_GB=2.5 REAL_MULT=15 | --train REAL:KSC2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --no-lance-eval --drop-channels bright_mean bright_max has_bright
+x6-r2-w50-s42 | SIM_LABELS=fixed GPU_DATA_GB=2.5 REAL_MULT=85 | --train REAL:KSC2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --no-lance-eval --drop-channels bright_mean bright_max has_bright
+x6-r2-fs-s42  | SIM_LABELS=fixed GPU_DATA_GB=2.5 REAL_MULT=36 WINDOW_P=0.5 | --train REAL:KSC2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --no-lance-eval --drop-channels bright_mean bright_max has_bright
+x6-r2-v5-s42  | SIM_LABELS=fixed GPU_DATA_GB=2.5 REAL_MULT=36 | --train REAL:KSC2 SIM:mine-crowd:20@v5 SIM:mine-crowd-rougher:12@v5 SIM:mine-v2:23@v5 SIM:mine-v2-rougher:12@v5 SIM:mine-v4:18@v5 --epochs 24 --samples 2000 --no-lance-eval --drop-channels bright_mean bright_max has_bright
+# start from the finished plain model and train on the real run alone, briefly and gently
+x6-ft-r2-s42  | SIM_LABELS=fixed GPU_DATA_GB=2.5 TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 | --train REAL:KSC2 --init /home/brandon/Documents/lanceDataSim/simdata/experiments/mapnet/final-sim85-s42/final.pt --epochs 6 --samples 2000 --lr 5e-4 --no-lance-eval --drop-channels bright_mean bright_max has_bright

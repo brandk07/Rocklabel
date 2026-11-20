@@ -128,6 +128,15 @@ def add_live_args(p: argparse.ArgumentParser, record_cmd: bool) -> None:
                    help="phantom-point filter: side length (m) of the column used to "
                         "estimate the local ground (default 1.0). Larger sees the ground "
                         "past a wide obstacle; smaller follows steep terrain more closely")
+    p.add_argument("--map-mode", choices=["robot", "frames", "carve"],
+                   help="what the accumulated cloud is, and what models score from. "
+                        "'robot' (default): the robot's own map, as cardinal-"
+                        "perception builds it - 2 cm voxels, returns added within "
+                        "2.5 m of the sensor, and any point a later beam passes "
+                        "through deleted, so phantom returns and moved soil are "
+                        "carved away. 'frames': the most recent scans as they came "
+                        "(the old view; 'Accum frames' applies). 'carve': the "
+                        "experimental conservative carving map (same as --carve)")
     p.add_argument("--carve", action="store_true",
                    help="EXPERIMENTAL. Build the accumulated cloud as a persistent "
                         "voxel map where repeated credible free-space observations "
@@ -207,6 +216,12 @@ def add_live_args(p: argparse.ArgumentParser, record_cmd: bool) -> None:
                         "model. Needs --model; with --web-ui you can also open, "
                         "close and re-pick both models while it runs")
     p.add_argument("--device", help="torch device for --model (default: auto)")
+    p.add_argument("--score-from", choices=["map", "scans"], default="map",
+                   help="what --model scores: 'map' (default) the robot's map the "
+                        "viewer shows, so carved-away phantom returns never reach "
+                        "the model; 'scans' the freshest raw scans, the distribution "
+                        "the networks were trained on. 'map' falls back to scans "
+                        "unless --map-mode is robot")
     p.add_argument("--score-interval", type=float, default=0.5,
                    help="seconds between live model scoring passes (default 0.5; "
                         "also adjustable in the GUI)")
@@ -337,6 +352,8 @@ def _build_config(args: argparse.Namespace, record_cmd: bool) -> AppConfig:
         cfg.floating.enabled = True
     if args.keep_floating:
         cfg.floating.enabled = False
+    if args.map_mode is not None:
+        cfg.display.map_mode = args.map_mode
     if args.carve:
         cfg.display.carve = True
     if args.carve_voxel is not None:
@@ -416,7 +433,7 @@ def _build_scorer(args: argparse.Namespace, engine: IngestEngine):
                 "--model CHECKPOINT.pt too")
         return None
     try:
-        from rocklabel.live.scoring import LiveScorer, ScoreSettings
+        from rocklabel.live.scoring import ScoreSettings
     except ImportError as e:
         raise SystemExit(
             f"--model needs the training extra (pip install -e '.[train]'): {e}"
@@ -437,13 +454,16 @@ def _build_scorer(args: argparse.Namespace, engine: IngestEngine):
         floor_relative=floor_rel,
         range_max=args.max_range if args.max_range is not None else 8.0,
         clear_looked_through=bool(args.clear_looked_through),
+        input=getattr(args, "score_from", "map"),
     )
     for flag, field in (("clear_separation", "clear_separation_m"),
                         ("clear_free_windows", "clear_free_windows")):
         value = getattr(args, flag, None)
         if value is not None:
             setattr(settings, field, float(value))
-    scorer = LiveScorer(args.model, engine, device=args.device, settings=settings)
+    # A geometric model file runs the robot's height test instead of a network.
+    from rocklabel.live.geometric import build_scorer
+    scorer = build_scorer(args.model, engine, device=args.device, settings=settings)
     win = float(settings.window_sec or 0.0)
     anchor = "floor" if floor_rel else "sensor"
     print(f"[rocklabel] live model: {scorer.model_name} "
@@ -524,11 +544,11 @@ def _run_headless(cfg: AppConfig, args: argparse.Namespace, play_path: str | Non
                 # The second model's numbers are the whole comparison when
                 # there is no window to look at.
                 extra += f"\n[rocklabel] compare | {comparison.scorer_b.status()}"
-            if engine.carving:
+            if engine.map_mode != "frames":
                 backlog = engine.carving_backlog()
                 if backlog is not None:
                     queued, high, waits, work_ms = backlog
-                    extra += (f" | carve queue {queued}/{high}"
+                    extra += (f" | map queue {queued}/{high}"
                               f" | map {work_ms:.0f} ms"
                               + (f" | waits {waits}" if waits else ""))
             print(

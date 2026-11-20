@@ -296,6 +296,7 @@ class LiveController:
             st = s.settings
             v["model.enabled"] = bool(st.enabled)
             v["model.persist"] = bool(st.persist)
+            v["model.input"] = str(st.input)
             v["model.clear_looked_through"] = bool(st.clear_looked_through)
             v["model.clear_separation_m"] = float(st.clear_separation_m)
             v["model.clear_free_windows"] = float(st.clear_free_windows)
@@ -686,6 +687,8 @@ class LiveController:
             self._scorer.settings.enabled = value
         elif key == "model.persist":
             self._scorer.settings.persist = value
+        elif key == "model.input":
+            self._scorer.settings.input = value
         elif key in ("model.clear_looked_through", "model.clear_separation_m",
                      "model.clear_free_windows"):
             self._scorer_setting(key.split(".", 1)[1], value)
@@ -707,6 +710,14 @@ class LiveController:
 
         if name == "view.reset_camera":
             self.post(self._viz.reset_camera)
+        elif name == "view.look_at":
+            center, eye = kw.get("center"), kw.get("eye")
+            if center is None or eye is None or len(center) != 3 or len(eye) != 3:
+                raise ValueError("view.look_at needs center and eye, three numbers each")
+            self.post(lambda: self._viz.look_at([float(v) for v in center],
+                                                [float(v) for v in eye]))
+        elif name == "view.screenshot":
+            self._screenshot(kw.get("path"))
         elif name == "view.refl_autofit":
             self.post(self._viz.autofit_reflectivity)
         elif name == "view.reset_surface":
@@ -740,6 +751,25 @@ class LiveController:
             self._refresh_accum()
         else:  # pragma: no cover
             raise KeyError(name)
+
+    def _screenshot(self, path: str | None) -> None:
+        """Save each open window's 3D view: ``<stem>.png`` for the main window
+        and ``<stem>-compare.png`` for the comparison, if one is open."""
+        import os
+        import time as _time
+
+        if not path:
+            folder = os.path.expanduser("~/Pictures/rocklabel")
+            path = os.path.join(folder, _time.strftime("live-%Y%m%d-%H%M%S.png"))
+        path = os.path.abspath(os.path.expanduser(str(path)))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        stem = path[:-4] if path.endswith(".png") else path
+        windows = [(self._viz, stem + ".png")]
+        other = self._compare.window("b")
+        if other is not None:
+            windows.append((other, stem + "-compare.png"))
+        for viz, out in windows:
+            self.post(lambda viz=viz, out=out: viz.save_screenshot(out))
 
     # -- helpers -------------------------------------------------------- #
     @staticmethod

@@ -1828,6 +1828,8 @@ function recordingVariant(r, lab) {
   row.appendChild(h('span', 'variant-size', fmtBytes(r.size)));
   row.appendChild(h('span', 'variant-age', fmtAgo(r.mtime)));
   if (lab) row.appendChild(rocksPill(lab.rock_count, true));
+  if (lab && lab.crater_count) row.appendChild(h('span', 'pill sm', `${lab.crater_count} craters`));
+  if (lab && lab.trench_count) row.appendChild(h('span', 'pill sm', `${lab.trench_count} trenches`));
 
   const acts = h('div', 'row-actions hover-actions');
   [['label', 'Label', { mcap: r.path }],
@@ -1973,6 +1975,12 @@ function labelVariant(l) {
   row.appendChild(h('span', 'variant-tag', l.variant));
   row.appendChild(h('span', l.rock_count ? 'variant-size' : 'variant-size is-warn',
     `${l.rock_count} rocks`));
+  // Craters are a separate list in the label file; only shown once there are some.
+  if (l.crater_count) row.appendChild(h('span', 'pill sm', `${l.crater_count} craters`));
+  if (l.trench_count) row.appendChild(h('span', 'pill sm', `${l.trench_count} trenches`));
+  // An unticked "every rock outlined" means unlabelled rocks would train as
+  // clear ground, which is worth a warning at a glance.
+  if (l.complete && !l.complete.rocks) row.appendChild(h('span', 'pill warn sm', 'rocks incomplete'));
   // The two halves of "which volume may be trained on": the arena ring bounds
   // the floor plan, the labeler's z clip bounds the height. A missing one is
   // left to the generator's crop box, which is worth seeing at a glance.

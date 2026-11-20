@@ -1,0 +1,4 @@
+# Round 11a: real volleyball labels + sim together, each leaving two volleyball recordings out (compare with r8-vbcv-* and sim-only).
+r11-vb+best32-hold4-6 | --train VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --val VB4 VB6 --epochs 20 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r11-vb+best32-hold2-3 | --train VB4 VB5 VB6 VB7 VB8 VB9 VB10 VB11 VB12 VB13 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --val VB2 VB3 --epochs 20 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r11-vb+best32-hold5-7 | --train VB2 VB3 VB4 VB6 VB8 VB9 VB10 VB11 VB12 VB13 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 --val VB5 VB7 --epochs 20 --samples 2000 --drop-channels bright_mean bright_max has_bright

@@ -1,0 +1,17 @@
+{
+  "schema_version": 5,
+  "mcap_file": "LanceVolleyBall2.noselfhits.nearview.mcap",
+  "run_id": "LanceVolleyBall2.noselfhits.nearview",
+  "odom_frame": "odom",
+  "created": "2026-10-14T22:42:00Z",
+  "tool_version": "0.2.0",
+  "intensity_available": false,
+  "accumulator_voxel_m": 0.03,
+  "rocks": [],
+  "level": {
+    "mode": "auto",
+    "roll_deg": -1.0083,
+    "pitch_deg": -2.6358,
+    "floor_z": 0.0836
+  }
+}

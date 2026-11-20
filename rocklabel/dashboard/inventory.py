@@ -144,13 +144,15 @@ def _group_of(full: str, base: str) -> str:
 #: Folder names that say which *version* of a capture is inside rather than
 #: which capture it is. ``volleyball/raw`` and ``volleyball/reslam`` hold the
 #: same thirteen runs twice, so the collection both belong to is "volleyball".
-VARIANT_DIRS = ("raw", "reslam", "slam", "fixed", "noselfhits")
+VARIANT_DIRS = ("raw", "reslam", "slam", "fixed", "noselfhits", "nearview", "fixpath",
+                "trackslam")
 
 #: Filename suffixes with the same meaning: ``VolleyBallTest9.reslam.mcap`` is
 #: run VolleyBallTest9 re-solved, not a run of its own. Stripped off the end
 #: repeatedly, so ``….lidar.noselfhits`` resolves to one run with one variant
 #: name ("lidar+noselfhits").
-VARIANT_SUFFIXES = ("reslam", "noselfhits", "slam", "fixed", "trimmed", "lidar")
+VARIANT_SUFFIXES = ("reslam", "noselfhits", "nearview", "fixpath", "trackslam", "slam", "fixed",
+                    "trimmed", "lidar")
 
 
 def _collection_of(group: str) -> str:
@@ -234,6 +236,13 @@ def labels(root: str) -> list[dict]:
                 "run_id": data.get("run_id", name.replace(".labels.json", "")),
                 "mcap_file": data.get("mcap_file", ""),
                 "rock_count": len(rocks),
+                # Craters live in their own list (schema v6), never in rocks.
+                "crater_count": len(data.get("craters") or []),
+                "trench_count": len(data.get("trenches") or []),
+                # Whether every rock / crater in the recording was outlined;
+                # a file that predates the flags is rocks-complete only.
+                "complete": {"rocks": bool((data.get("complete") or {}).get("rocks", True)),
+                             "craters": bool((data.get("complete") or {}).get("craters", False))},
                 "shapes": shapes,
                 "rock_ids": [r.get("id") for r in rocks][:64],
                 "created": data.get("created", ""),
@@ -757,6 +766,17 @@ def checkpoints(root: str) -> list[dict]:
             # A deployment fit holds nothing out, so "held out ..." would be a
             # lie about the only thing this label is for.
             where = f"held out {fold}" if fold else "trained on everything"
+            if experiment == "geometric":
+                # Not trained, so there is no held-out recording to name: say
+                # what the settings are instead.
+                geo = (_read_json(os.path.join(run_dir, "config.json")) or {}).get("settings", {})
+                half = float(geo.get("memory_half_life_s", 0.0) or 0.0)
+                where = fold_dir
+                score = (f" · memory half-life {half:g} s" if half > 0
+                         else " · no memory (as on the robot)")
+                if geo.get("source") == "recorded":
+                    score = " · robot's recorded output" + score
+                fold, pr_auc = "", None
             out.append({
                 # What the dropdown shows inside its group: the recording this
                 # model has never seen, and how well it did on it.
@@ -1142,45 +1162,68 @@ def map_clouds(root: str) -> list[dict]:
     return out
 
 
-def map_models(root: str) -> list[dict]:
+#: Map models trained outside this project, listed in the map-model pickers
+#: beside the project's own: the Gazebo sim campaign trains them in
+#: ``lanceDataSim/simdata/experiments``. ``ROCKLABEL_MAP_MODEL_DIRS`` replaces
+#: the list (os.pathsep-separated). A folder that does not exist is skipped.
+EXTRA_MAP_MODEL_DIRS = [
+    d for d in os.environ.get(
+        "ROCKLABEL_MAP_MODEL_DIRS",
+        os.path.expanduser("~/Documents/lanceDataSim/simdata/experiments"),
+    ).split(os.pathsep) if d
+]
+
+
+def map_models(root: str, extra_dirs: list[str] | None = None) -> list[dict]:
     """Map-model runs (``rocklabel-train mapnet-train``) and their checkpoints.
 
     One entry per run folder holding a ``final.pt``, carrying the arena
     numbers from the last row of its ``log.csv`` so the picker says what each
     one scored. A run trained on one fold of the arena is graded on the other
     fold's ground only, and says so.
+
+    The project's own ``training/experiments/mapnet*`` come first, with paths
+    relative to ``root``; then those under ``extra_dirs`` (default
+    :data:`EXTRA_MAP_MODEL_DIRS`), with absolute paths and their group named
+    after the folder they came from, e.g. ``sim: mapnet``.
     """
-    base = os.path.join(root, DIRS["experiments"])
     out: list[dict] = []
-    if not os.path.isdir(base):
-        return out
-    for group in sorted(d for d in os.listdir(base) if d.startswith("mapnet")):
-        gdir = os.path.join(base, group)
-        if not os.path.isdir(gdir):
+    bases = [(os.path.join(root, DIRS["experiments"]), "")]
+    for d in (EXTRA_MAP_MODEL_DIRS if extra_dirs is None else extra_dirs):
+        d = os.path.abspath(os.path.expanduser(d))
+        if os.path.abspath(bases[0][0]) != d:
+            bases.append((d, "sim: " if "simdata" in d else f"{os.path.basename(d)}: "))
+    for base, prefix in bases:
+        if not os.path.isdir(base):
             continue
-        for run in sorted(os.listdir(gdir)):
-            rdir = os.path.join(gdir, run)
-            final = os.path.join(rdir, "final.pt")
-            if not os.path.isfile(final):
+        for group in sorted(d for d in os.listdir(base) if d.startswith("mapnet")):
+            gdir = os.path.join(base, group)
+            if not os.path.isdir(gdir):
                 continue
-            cfg = _read_json(os.path.join(rdir, "config.json")) or {}
-            last: dict = {}
-            rows: list = []
-            try:
-                with open(os.path.join(rdir, "log.csv")) as f:
-                    rows = list(csv.DictReader(f))
-                last = rows[-1] if rows else {}
-            except OSError:
-                pass
-            fold = cfg.get("lance_fold")
-            cov = last.get("LANCE_cov@200")
-            note = ("" if cov in (None, "") else
-                    f"arena coverage at 200 false cells {float(cov):.2f}"
-                    + (f" (fold {'B' if fold == 'A' else 'A'} ground only)" if fold else ""))
-            out.append({"name": run, "path": os.path.relpath(final, root), "group": group,
-                        "archived": run.startswith("_"), "note": note,
-                        "lance_fold": fold, "epochs": len(rows),
-                        **_stat(final)})
+            for run in sorted(os.listdir(gdir)):
+                rdir = os.path.join(gdir, run)
+                final = os.path.join(rdir, "final.pt")
+                if not os.path.isfile(final):
+                    continue
+                cfg = _read_json(os.path.join(rdir, "config.json")) or {}
+                last: dict = {}
+                rows: list = []
+                try:
+                    with open(os.path.join(rdir, "log.csv")) as f:
+                        rows = list(csv.DictReader(f))
+                    last = rows[-1] if rows else {}
+                except OSError:
+                    pass
+                fold = cfg.get("lance_fold")
+                cov = last.get("LANCE_cov@200")
+                note = ("" if cov in (None, "") else
+                        f"arena coverage at 200 false cells {float(cov):.2f}"
+                        + (f" (fold {'B' if fold == 'A' else 'A'} ground only)" if fold else ""))
+                path = os.path.relpath(final, root) if not prefix else final
+                out.append({"name": run, "path": path, "group": prefix + group,
+                            "archived": run.startswith("_"), "note": note,
+                            "lance_fold": fold, "epochs": len(rows),
+                            **_stat(final)})
     return out
 
 

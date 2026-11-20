@@ -1,0 +1,5 @@
+# Round 5: does rougher ground help? The 32 plain mining runs split by their roughness level.
+r5-mine-rough16      | --train SIM:mine-rough:rough16@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r5-mine-smooth16     | --train SIM:mine-rough:smooth16@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r5-mine-rough16-s43  | --train SIM:mine-rough:rough16@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r5-mine-smooth16-s43 | --train SIM:mine-rough:smooth16@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43

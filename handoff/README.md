@@ -1,6 +1,7 @@
-# Next phase: three agents, in order
+# Next phase: agent briefs
 
-Run these in sequence. Each depends on the one before it.
+Briefs 1-3 run in sequence; each depends on the one before it. Brief 4 is
+independent of them and can be picked up on its own.
 
 1. **[01-cleanup.md](01-cleanup.md)** — restructure the repo, the data layout and the
    dashboard so the next two agents (and Brandon) can tell what is what. **Highest
@@ -9,6 +10,10 @@ Run these in sequence. Each depends on the one before it.
    existing labels onto the re-solved recordings so nothing has to be relabelled.
 3. **[03-training.md](03-training.md)** — run the next training suite on the cleaned
    structure and the improved recordings.
+4. **[04-simulation.md](04-simulation.md)** — synthetic training data from the Gazebo
+   simulator in `lance-ws`. Standalone. Start with its §1: the obvious framing of
+   that task ("the model needs more data") is wrong, and the phantom-point
+   augmentation it looks like it needs already exists.
 
 ---
 

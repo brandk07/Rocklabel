@@ -115,19 +115,79 @@ class PivotCamera:
     def _set_pivot(self, pos, quiet: bool = False) -> None:
         if pos is None:
             return
+        self._pivot = np.asarray(pos, float)
         self._cam_scene.center_of_rotation = np.asarray(pos, np.float32)
         if not quiet:
             self._camera_status("orbit pivot set")
         self._cam_window.post_redraw()
 
+    def rotate_view(self, degrees: float) -> None:
+        """Swing the camera ``degrees`` around the point in the middle of the
+        screen (positive = counter-clockwise seen from above).
+
+        Height, tilt and distance are kept, so whatever was centred stays
+        centred and the same size; only the side you look from moves. The
+        spot becomes the orbit pivot, so a drag afterwards turns around it
+        too. Looking at empty sky, it turns around the current pivot instead.
+        """
+        frame = self._cam_scene.frame
+        self._pick_depth(frame.width // 2, frame.height // 2,
+                         lambda pos: self._rotate_view_at(pos, degrees))
+
+    def _rotate_view_at(self, pos, degrees: float) -> None:
+        view = np.asarray(self._cam_scene.scene.camera.get_view_matrix(), float)
+        rot = view[:3, :3]
+        eye = -rot.T @ view[:3, 3]
+        forward = -rot[2]          # the camera looks down its own -z axis
+        up = rot[1]
+        if pos is None:
+            pivot = getattr(self, "_pivot", None)
+            pivot = eye + 5.0 * forward if pivot is None else np.asarray(pivot, float)
+            target = eye + forward * max(np.linalg.norm(pivot - eye), 0.5)
+        else:
+            pivot = target = np.asarray(pos, float)
+
+        a = np.radians(degrees)
+        rz = np.array([[np.cos(a), -np.sin(a), 0.0],
+                       [np.sin(a), np.cos(a), 0.0],
+                       [0.0, 0.0, 1.0]])
+
+        def spin(p):  # about the vertical line through the pivot
+            return pivot + rz @ (np.asarray(p, float) - pivot)
+
+        # Rotating the camera's own up vector (not world z) keeps a straight-
+        # down view valid, where look_at with up = z would be undefined.
+        self._cam_scene.look_at(spin(target), spin(eye), rz @ up)
+        self._set_pivot(pivot, quiet=True)
+        self._camera_status(f"turned {degrees:+.0f}°")
+
     def _recenter_pivot(self, x: int, y: int) -> None:
-        """Move the orbit pivot onto whatever is rendered at pixel (x, y)."""
-        self._pick_depth(x, y, lambda p: self._set_pivot(
-            None if p is None else self._snap_pivot(p)))
+        """Move the orbit pivot onto whatever is rendered at pixel (x, y).
+
+        The depth pick only looks PICK_PATCH_PX around the cursor, which a
+        click into a sparse patch of cloud easily misses; then the host gets a
+        second chance to find the nearest point on screen. A total miss says
+        so rather than silently leaving the pivot where it was."""
+        def got(p):
+            if p is None:
+                p = self._nearest_on_screen(x, y)
+            if p is None:
+                self._camera_status("no point near the click - pivot unchanged")
+                return
+            self._set_pivot(self._snap_pivot(p))
+
+        self._pick_depth(x, y, got)
 
     def _snap_pivot(self, pos: np.ndarray) -> np.ndarray:
         """Hook: refine a picked position (the labeler snaps to a cloud point)."""
         return pos
+
+    def _nearest_on_screen(self, x: int, y: int) -> np.ndarray | None:
+        """Hook: fallback when the depth pick finds nothing near (x, y).
+
+        Hosts that keep their points around (the labeler) return the point
+        drawn closest to that pixel; the default has nothing to search."""
+        return None
 
     def _camera_status(self, text: str) -> None:
         """Hook: report a camera change in the host's status line."""
@@ -162,6 +222,11 @@ class PivotCamera:
                 self._cam_window, lambda: callback(pos))
 
         scene.scene.scene.render_to_depth_image(depth_cb)
+        # The depth read happens on the next frame drawn. Without asking for
+        # one, nothing is drawn until the mouse next moves - and that is
+        # usually the start of the orbit drag, which then spins around the
+        # *old* pivot because the new one has not arrived yet.
+        self._cam_window.post_redraw()
 
     # -- mouse ---------------------------------------------------------------
 

@@ -1,0 +1,8 @@
+# Round 3: crowded arenas at full size, matched roughness test, everything together.
+r3-minecrowd20-v2      | --train SIM:mine-crowd:20@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r3-minecrowd20-v2-s43  | --train SIM:mine-crowd:20@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+r3-crowd39-v2          | --train SIM:mine-crowd:20@v2 SIM:drive-crowd:19@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r3-crowd39+vb-v2       | --train SIM:mine-crowd:20@v2 SIM:drive-crowd:19@v2 VB2 VB3 VB5 VB7 VB8 VB9 VB10 VB11 VB12 VB13 --epochs 12 --samples 2000
+r3-minesmooth10-v2     | --train SIM:mine-smooth:10@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r3-minerough10b-v2     | --train SIM:mine-rough:12-22@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
+r3-all95-v2            | --train SIM:mine-rough:32@v2 SIM:mine-crowd:20@v2 SIM:drive-rough:24@v2 SIM:drive-crowd:19@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright
