@@ -1,0 +1,4 @@
+# Isaac comparison: same 12 runs, same recipe, lidar re-created by Isaac Sim (isaac/batch.sh).
+i1-isaac-mine12-s42 | --train SIM:mine-rough-isaac:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 42
+i1-isaac-mine12-s43 | --train SIM:mine-rough-isaac:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+i1-isaac-mine12-s44 | --train SIM:mine-rough-isaac:12@v2 --epochs 12 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44

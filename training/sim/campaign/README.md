@@ -5,6 +5,9 @@ recorded, fused into map-model clouds, trained and graded against the real
 KSC runs and the volleyball recordings. Findings and what to try next are in
 [NEXT-APPROACHES.md](NEXT-APPROACHES.md).
 
+December 2026 follow-up (Isaac Sim replays, real-ground copies, results and
+what to try next): [isaac/README.md](isaac/README.md).
+
 These scripts were run from `~/Documents/lanceDataSim/simdata/` and several
 still hard-code that machine's paths (`~/Documents/Rocklabel/rocklabel`,
 `~/Documents/lanceDataSim`, `~/Downloads/terrain-kinds-run`). Grep for

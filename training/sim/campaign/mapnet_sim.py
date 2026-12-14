@@ -233,6 +233,44 @@ def _soften_fixed(cloud, label_image, res):
         sub[inside.reshape(sub.shape)] = -1
 
 
+def _twin_ignore(cloud, label_image, res):
+    """Real-ground copies (isaac/twin_dress.py) come with ``ignore.npz`` next to
+    the cloud: where the copied ground is a guess because the real lidar barely
+    saw it. Those cells become 'unknown' (no loss). With TWIN_REAL=ignore the
+    real rocks become unknown too, so only the made-up rocks teach "rock"."""
+    from matplotlib.path import Path
+    d = os.path.dirname(getattr(cloud, "path", "") or "")
+    f = os.path.join(d, "ignore.npz")
+    if not os.path.exists(f):
+        return
+    m = np.load(f)
+    g, img = m["guess"], label_image.img
+    r = np.round((label_image.y0 + (np.arange(img.shape[0]) + 0.5) * res - float(m["y0"])) / float(m["res"])).astype(int)
+    c = np.round((label_image.x0 + (np.arange(img.shape[1]) + 0.5) * res - float(m["x0"])) / float(m["res"])).astype(int)
+    sub = g[np.clip(r, 0, g.shape[0] - 1)][:, np.clip(c, 0, g.shape[1] - 1)]
+    sub &= ((r >= 0) & (r < g.shape[0]))[:, None] & ((c >= 0) & (c < g.shape[1]))[None]
+    img[sub & (img != 1)] = -1
+    if os.environ.get("TWIN_REAL") != "ignore":
+        return
+    for rock in json.load(open(os.path.join(d, "labels.json")))["rocks"]:
+        if rock.get("synthetic"):
+            continue
+        v = np.asarray(rock["vertices"], float)
+        c0 = max(int((v[:, 0].min() - 0.08 - label_image.x0) / res), 0)
+        c1 = min(int((v[:, 0].max() + 0.08 - label_image.x0) / res) + 1, img.shape[1])
+        r0 = max(int((v[:, 1].min() - 0.08 - label_image.y0) / res), 0)
+        r1 = min(int((v[:, 1].max() + 0.08 - label_image.y0) / res) + 1, img.shape[0])
+        if c1 <= c0 or r1 <= r0:
+            continue
+        gx, gy = np.meshgrid(label_image.x0 + (np.arange(c0, c1) + 0.5) * res,
+                             label_image.y0 + (np.arange(r0, r1) + 0.5) * res)
+        cen = v.mean(0)
+        grown = cen + (v - cen) * (1 + 0.07 / np.maximum(np.linalg.norm(v - cen, axis=1, keepdims=True), 1e-6))
+        inside = Path(grown).contains_points(np.c_[gx.ravel(), gy.ravel()])
+        sub = img[r0:r1, c0:c1]
+        sub[inside.reshape(sub.shape)] = -1
+
+
 def _lazy_sources():
     """Keep the clouds in main memory and only the recently used ones on the
     graphics card (GPU_DATA_GB, default 3), so a hundred runs fit on 8 GB."""
@@ -255,6 +293,7 @@ def _lazy_sources():
             super().__init__(cloud, weight, region, torch.device("cpu"), **kw)
             if cloud.name.startswith("SIM_"):
                 _soften_fixed(cloud, self.labels, gpu.LABEL_RES_M)
+                _twin_ignore(cloud, self.labels, gpu.LABEL_RES_M)
             self.labels.to(device)
             if cloud.name.startswith("SIM_") or (cloud.name.startswith("REAL_") and "--aug" not in sys.argv):
                 # (data-real runs too: they are never graded during training. Run 1, "LANCE",

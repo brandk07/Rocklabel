@@ -1,0 +1,14 @@
+# Round T1 (13 Dec): real-ground copies. 40 stretches of competition run 2 rebuilt in Isaac Sim with made-up
+# rocks, pits and trenches added (isaac/twin_batch.sh). Blind test is run 1. Same recipe as final-sim85 / x3-r2.
+# twin40 = the 40 copies alone; sim85+twin40 = the 85 Gazebo runs plus the copies (compare with x3-r2: 85 runs + real run 2);
+# madeup = run 2's real rocks are left unknown, so no real label is used: only made-up rocks teach "rock".
+t1-twin40-s42 | GPU_DATA_GB=2.5 | --train SIM:twin-ksc2:40@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright
+t1-sim85+twin40-s42 | SIM_LABELS=fixed GPU_DATA_GB=2.5 | --train SIM:twin-ksc2:40@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright
+t1-sim85+twin40-madeup-s42 | SIM_LABELS=fixed GPU_DATA_GB=2.5 TWIN_REAL=ignore | --train SIM:twin-ksc2:40@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright
+t1-twin40-s43 | GPU_DATA_GB=2.5 | --train SIM:twin-ksc2:40@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+t1-sim85+twin40-s43 | SIM_LABELS=fixed GPU_DATA_GB=2.5 | --train SIM:twin-ksc2:40@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+t1-sim85+twin40-madeup-s43 | SIM_LABELS=fixed GPU_DATA_GB=2.5 TWIN_REAL=ignore | --train SIM:twin-ksc2:40@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 43
+t1-twin40-s44 | GPU_DATA_GB=2.5 | --train SIM:twin-ksc2:40@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44
+t1-sim85+twin40-s44 | SIM_LABELS=fixed GPU_DATA_GB=2.5 | --train SIM:twin-ksc2:40@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44
+t1-sim85+twin40-madeup-s44 | SIM_LABELS=fixed GPU_DATA_GB=2.5 TWIN_REAL=ignore | --train SIM:twin-ksc2:40@v2 SIM:mine-crowd:20@v2 SIM:mine-crowd-rougher:12@v2 SIM:mine-v2:23@v2 SIM:mine-v2-rougher:12@v2 SIM:mine-v4:18@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright --seed 44
+t1-twin40-madeup-s42 | GPU_DATA_GB=2.5 TWIN_REAL=ignore | --train SIM:twin-ksc2:40@v2 --epochs 24 --samples 2000 --drop-channels bright_mean bright_max has_bright

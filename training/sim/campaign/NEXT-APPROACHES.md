@@ -1,5 +1,10 @@
 # Rock / crater / trench detection: what to try next
 
+**Update, 13 December 2026:** two of the ideas below were tried (a more
+realistic lidar in Isaac Sim, and rebuilding a real arena run in the simulator
+with made-up rocks added). Results and the next steps that follow from them are
+in [isaac/README.md](isaac/README.md).
+
 Written 16 November 2026 as research only; later the same day about thirty
 models were trained and graded. The results are in "Status at the end of 16
 November" below, which overrides the older text where they disagree. Sources
